@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEAGUES, LAST_N } from './config.mjs';
+import { LEAGUES, EURO, LAST_N } from './config.mjs';
 import { PARAMS, fitLeague, predictGoals, buildStates, allProbs, jointProb, rate, countOver, poisAtLeast, sel, labelOf, COR_LINES, CARD_LINES } from '../site/js/model.js';
 import { backtestLeague, score, loadLeague } from './backtest.mjs';
 
@@ -39,7 +39,7 @@ function teamRows(events, tid) {
     const home = e.home.id === tid, me = home ? e.home : e.away, op = home ? e.away : e.home;
     const s = me.stats || {}, o = op.stats || {};
     return {
-      id: e.id, d: e.date, ha: home ? 'E' : 'D', opp: op.id, on: op.name, gf: me.score, ga: op.score, hf: me.ht, hg: op.ht,
+      id: e.id, c: e.lg, d: e.date, ha: home ? 'E' : 'D', opp: op.id, on: op.name, gf: me.score, ga: op.score, hf: me.ht, hg: op.ht,
       r: me.score > op.score ? 'G' : me.score === op.score ? 'B' : 'M',
       sh: s.sh ?? null, sot: s.sot ?? null, cor: s.cor ?? null, yc: s.yc ?? null, rc: s.rc ?? null, fc: s.fc ?? null, pos: s.pos ?? null, off: s.off ?? null,
       osh: o.sh ?? null, osot: o.sot ?? null, ocor: o.cor ?? null, oyc: o.yc ?? null, orc: o.rc ?? null, ref: e.ref || null,
@@ -97,22 +97,23 @@ const allFixtures = [], karne = { leagues: {}, at: new Date(NOW).toISOString() }
 const meta = { updatedAt: new Date(NOW).toISOString(), params: PARAMS, leagues: [], counts: { matches: 0, teams: 0, players: 0, absences: 0 } };
 const finishedById = new Map();
 
-for (const lg of LEAGUES) {
-  const c = loadLeague(lg.id);
-  const events = Object.values(c.events).sort((a, b) => a.date.localeCompare(b.date));
-  for (const e of events) { e.t = +new Date(e.date); finishedById.set(e.id, e); }
+const leagueOf = new Map(), globalEv = new Map();
+async function runComp(lg, c, o) {
+  const events = o.events, evTeam = o.evTeam || o.events;
+  const macSoz = lg.euro ? 'maç' : 'lig maçı';
   const T = new Map(c.teams.map(t => [t.id, t]));
-  const fit = fitLeague(events, NOW);
+  const fit = o.fit || fitLeague(events, NOW);
   console.log(`${lg.name}: ${events.length} maç, ev ort. ${fit.goals.H.toFixed(2)} dep ort. ${fit.goals.A.toFixed(2)}, İY payı ${(fit.s * 100).toFixed(0)}%`);
 
   // geriye dönük test
-  const bt = backtestLeague(events, PARAMS);
+  const bt = o.bt || backtestLeague(events, PARAMS);
   allRows.push(...bt);
   const sc = score(bt, sel);
   karne.leagues[lg.id] = { name: lg.name, n: sc.n, acc: r3(sc.acc), ll: r3(sc.ll), llBase: r3(sc.llBase), brier: r3(sc.brier) };
   // market taban oranları (bu ligde modelin ortalama olasılığı)
   const base = {};
-  if (bt.length) for (const k of Object.keys(bt[0].pr)) base[k] = bt.reduce((s, r) => s + r.pr[k], 0) / bt.length;
+  const btB = o.btBase || bt;
+  if (btB.length) for (const k of Object.keys(btB[0].pr)) base[k] = btB.reduce((s, r) => s + r.pr[k], 0) / btB.length;
 
   // mevkiye göre lig ortalamaları (90 dk başına)
   const posOf = new Map();
@@ -127,16 +128,15 @@ for (const lg of LEAGUES) {
   // takım dosyaları
   const teamData = new Map();
   for (const t of c.teams) {
-    const rows = teamRows(events, t.id);
+    const rows = teamRows(evTeam, t.id);
     const agg = teamAgg(rows);
     const aggH = teamAgg(rows.filter(r => r.ha === 'E')), aggA = teamAgg(rows.filter(r => r.ha === 'D'));
-    const players = teamPlayers(events, t.id, c.rosters[t.id] || []);
+    const players = teamPlayers(evTeam, t.id, c.rosters[t.id] || []);
     const abs = (c.absences || []).filter(a => a.teamId === t.id);
     const st = c.standings.find(s => s.id === t.id) || null;
     teamData.set(t.id, { rows, agg, aggH, aggA, players, abs, st });
-    meta.counts.players += players.length;
   }
-  meta.counts.matches += events.length; meta.counts.teams += c.teams.length; meta.counts.absences += (c.absences || []).filter(a => a.kind !== 'sınırda').length;
+  meta.counts.matches += o.count ?? events.length; meta.counts.teams += c.teams.filter(t => !lg.euro || !leagueOf.has(t.id)).length; meta.counts.absences += (c.absences || []).filter(a => a.kind !== 'sınırda' && !(lg.euro && leagueOf.has(a.teamId))).length;
 
   // ---- fikstür tahminleri -----------------------------------------------
   const fixturesOut = [];
@@ -262,8 +262,8 @@ for (const lg of LEAGUES) {
     // ---- kısa analiz notları ---------------------------------------------------
     const hd = teamData.get(f.home), ad = teamData.get(f.away), notes = [];
     const fm = a => `${a.w}G ${a.d}B ${a.l}M`;
-    notes.push(`${H.name} — son ${hd.agg.n} lig maçı: ${fm(hd.agg)}, maç başı ${L(hd.agg.gf)} attı, ${L(hd.agg.ga)} yedi. İç sahada (${hd.aggH.n} maç): ${fm(hd.aggH)}.`);
-    notes.push(`${A.name} — son ${ad.agg.n} lig maçı: ${fm(ad.agg)}, maç başı ${L(ad.agg.gf)} attı, ${L(ad.agg.ga)} yedi. Deplasmanda (${ad.aggA.n} maç): ${fm(ad.aggA)}.`);
+    notes.push(`${H.name} — son ${hd.agg.n} ${macSoz}: ${fm(hd.agg)}, maç başı ${L(hd.agg.gf)} attı, ${L(hd.agg.ga)} yedi. İç sahada (${hd.aggH.n} maç): ${fm(hd.aggH)}.`);
+    notes.push(`${A.name} — son ${ad.agg.n} ${macSoz}: ${fm(ad.agg)}, maç başı ${L(ad.agg.gf)} attı, ${L(ad.agg.ga)} yedi. Deplasmanda (${ad.aggA.n} maç): ${fm(ad.aggA)}.`);
     notes.push(`2,5 üst biten maç oranı: ${H.name} %${Math.round(hd.agg.o25 * 100)}, ${A.name} %${Math.round(ad.agg.o25 * 100)}. Karşılıklı gol: %${Math.round(hd.agg.btts * 100)} ve %${Math.round(ad.agg.btts * 100)}.`);
     notes.push(`İlk yarıda gol görülen maç oranı: ${H.name} %${Math.round(hd.agg.h05 * 100)}, ${A.name} %${Math.round(ad.agg.h05 * 100)}. Model gollerin %${Math.round(g0.s * 100)} kadarını ilk yarıda bekliyor.`);
     for (const [key, t] of [['h', H], ['a', A]]) {
@@ -294,18 +294,60 @@ for (const lg of LEAGUES) {
     const t = T.get(s.id), td = teamData.get(s.id);
     return { ...s, n: t?.name, logo: t?.logo, form: td?.agg.form, gfA: td?.agg.gf, gaA: td?.agg.ga, o25: td?.agg.o25, btts: td?.agg.btts, cor: td?.agg.cor, cards: td?.agg.cards, h05: td?.agg.h05, att: r2(fit.goals.att[s.id]), def: r2(fit.goals.def[s.id]) };
   });
-  await writeFile(path.join(OUT, 'lig', `${lg.id}.json`), JSON.stringify({ id: lg.id, name: lg.name, country: lg.country, avg: { h: r2(fit.goals.H), a: r2(fit.goals.A), s: r2(fit.s), cor: r2(fit.cor.H + fit.cor.A), cards: r2(fit.cards.H + fit.cards.A) }, table, absAt: c.absencesAt }));
+  await writeFile(path.join(OUT, 'lig', `${lg.id}.json`), JSON.stringify({ id: lg.id, name: lg.name, country: lg.country, euro: !!lg.euro, avg: { h: r2(fit.goals.H), a: r2(fit.goals.A), s: r2(fit.s), cor: r2(fit.cor.H + fit.cor.A), cards: r2(fit.cards.H + fit.cards.A) }, table, absAt: c.absencesAt }));
   for (const t of c.teams) {
     const td = teamData.get(t.id);
-    const next = (c.allFixtures || []).filter(f => (f.home === t.id || f.away === t.id) && +new Date(f.date) > NOW).slice(0, 3).map(f => ({ id: f.id, d: f.date, ha: f.home === t.id ? 'E' : 'D', on: T.get(f.home === t.id ? f.away : f.home)?.name, pred: (c.fixtures || []).some(x => x.id === f.id) }));
+    let next = (c.allFixtures || []).filter(f => (f.home === t.id || f.away === t.id) && +new Date(f.date) > NOW).slice(0, 3).map(f => ({ id: f.id, d: f.date, ha: f.home === t.id ? 'E' : 'D', on: T.get(f.home === t.id ? f.away : f.home)?.name, pred: (c.fixtures || []).some(x => x.id === f.id) }));
+    const tf = path.join(OUT, 'takim', `${t.id}.json`);
+    let abs = td.abs.map(a => ({ n: a.name, pos: a.pos, why: a.reason, until: a.until || null, k: a.kind }));
+    let st = td.st, stEu = lg.euro && td.st ? { ...td.st, lg: lg.id } : undefined;
+    if (existsSync(tf)) {
+      // Takım hem kendi liginde hem Avrupa'da: lig sırası ve lig listesi korunur, kupaya özel cezalar eklenir
+      const old = JSON.parse(await readFile(tf, 'utf8'));
+      next = [...old.next, ...next].sort((a, b) => a.d.localeCompare(b.d)).slice(0, 4);
+      if (lg.euro && !old.euro) { st = old.st; abs = [...old.abs, ...abs.filter(a => !old.abs.some(x => x.n === a.n && x.k === a.k)).map(a => ({ ...a, c: lg.id }))]; }
+    } else meta.counts.players += td.players.length;
     await writeFile(path.join(OUT, 'takim', `${t.id}.json`), JSON.stringify({
-      id: t.id, n: t.name, logo: t.logo, lg: lg.id, st: td.st, agg: td.agg, aggH: td.aggH, aggA: td.aggA, rows: td.rows,
+      id: t.id, n: t.name, logo: t.logo, lg: leagueOf.get(t.id) || lg.id, euro: !!lg.euro, st, stEu, agg: td.agg, aggH: td.aggH, aggA: td.aggA, rows: td.rows,
       players: td.players.map(p => ({ id: p.id, n: p.name, pos: p.pos, no: p.no, age: p.age, apps: p.apps, st: p.st, min: p.min, g: p.g, a: p.a, sh: p.sh, sot: p.sot, fc: p.fc, fs: p.fs, yc: p.yc, rc: p.rc, sv: p.sv, l5: p.log.slice(0, 5) })),
-      abs: td.abs.map(a => ({ n: a.name, pos: a.pos, why: a.reason, until: a.until || null, k: a.kind })), next,
+      abs, next,
       att: r2(fit.goals.att[t.id]), def: r2(fit.goals.def[t.id]),
     }));
   }
-  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
+  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, euro: !!lg.euro, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
+}
+
+for (const lg of LEAGUES) {
+  const c = loadLeague(lg.id);
+  const events = Object.values(c.events).sort((a, b) => a.date.localeCompare(b.date));
+  for (const e of events) { e.t = +new Date(e.date); finishedById.set(e.id, e); globalEv.set(e.id, e); }
+  for (const t of c.teams) leagueOf.set(t.id, lg.id);
+  await runComp(lg, c, { events });
+}
+
+// ---- Avrupa kupaları: tek ortak model -----------------------------------------
+// Kupalarda oynayan her takım kendi düğümüdür; kendi liglerindeki diğer rakipler
+// "o ligin ortalama takımı" düğümünde toplanır. Böylece ligler arası güç farkı
+// Avrupa maçları üzerinden öğrenilir.
+{
+  const eu = EURO.filter(l => existsSync(path.join(ROOT, 'cache', `${l.id}.json`))).map(l => [l, loadLeague(l.id)]);
+  if (eu.length) {
+    const own = new Set(); let season = new Date(NOW).getUTCFullYear();
+    for (const [, c] of eu) {
+      if (c.season) season = c.season;
+      for (const e of Object.values(c.events)) { e.t = +new Date(e.date); finishedById.set(e.id, e); globalEv.set(e.id, e); own.add(e.home.id); own.add(e.away.id); }
+      for (const e of Object.values(c.dom || {})) { e.t = +new Date(e.date); if (!globalEv.has(e.id)) globalEv.set(e.id, e); }
+    }
+    const all = [...globalEv.values()].sort((a, b) => a.date.localeCompare(b.date));
+    const node = (id, l) => own.has(id) ? id : 'L:' + l;
+    const model = all.filter(e => e.lg.startsWith('uefa') || own.has(e.home.id) || own.has(e.away.id))
+      .map(e => e.lg.startsWith('uefa') ? e : { ...e, home: { ...e.home, id: node(e.home.id, e.lg) }, away: { ...e.away, id: node(e.away.id, e.lg) } });
+    const fitEU = fitLeague(model, NOW);
+    const start = Date.UTC(season, 6, 1);
+    const btAll = backtestLeague(model, PARAMS, 300, false, m => m.lg.startsWith('uefa') && m.t >= start);
+    console.log(`Avrupa modeli: ${model.length} maç, ${own.size} takım düğümü, geriye dönük test ${btAll.length} maç`);
+    for (const [lg, c] of eu) await runComp(lg, c, { events: model, evTeam: all, fit: fitEU, bt: btAll.filter(r => r.m.lg === lg.id), btBase: btAll, count: Object.keys(c.events).length + Object.keys(c.dom || {}).length });
+  }
 }
 
 // ---- kuponlar (farklı maçlardan, bağımsız kabul edilir) -------------------------

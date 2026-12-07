@@ -27,7 +27,23 @@ export const TM_TEAM_OVERRIDES = {
   'espanyol barcelona': 'Espanyol',
   'deportivo a coruna': 'Deportivo',
   'deportivo de la coruna': 'Deportivo',
+  'red bull salzburg': 'RB Salzburg',
+  'olympiakos': 'Olympiacos',
+  'olympiakos piraus': 'Olympiacos',
+  'hapoel beer sheva': "Hapoel Be'er",
+  'fc kopenhag': 'F.C. København',
+  'vv st truiden': 'Sint-Truidense',
+  'fk kizilyildiz': 'Red Star Belgrade',
+  'aarhus gf': 'AGF',
+  'kuopion palloseura': 'KuPS Kuopio',
 };
+
+// Avrupa kupaları: takımların kendi lig maçları da çekilir, tek ortak modelde değerlendirilir.
+export const EURO = [
+  { id: 'uefa.champions', name: 'Şampiyonlar Ligi', country: 'Avrupa', short: 'ŞL', euro: true, tmSlug: 'uefa-champions-league', tmCode: 'CL', tmKind: 'pokalwettbewerb' },
+  { id: 'uefa.europa', name: 'Avrupa Ligi', country: 'Avrupa', short: 'AL', euro: true, tmSlug: 'europa-league', tmCode: 'EL', tmKind: 'pokalwettbewerb' },
+  { id: 'uefa.europa.conf', name: 'Konferans Ligi', country: 'Avrupa', short: 'KL', euro: true, tmSlug: 'uefa-europa-conference-league', tmCode: 'UCOL', tmKind: 'pokalwettbewerb' },
+];
 
 export const LAST_N = 20;          // takım başına gösterilen son maç sayısı
 export const FIXTURE_DAYS = 9;     // kaç gün ilerideki maçlar tahminlenir

@@ -1,8 +1,8 @@
 # Bahis Başkanı
 
-Süper Lig, Premier Lig, La Liga ve Serie A için istatistiğe dayalı maç analizi ve tahmin sitesi.
+Süper Lig, Premier Lig, La Liga, Serie A ve Avrupa kupaları (Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi) için istatistiğe dayalı maç analizi ve tahmin sitesi.
 
-- **Veri:** her takımın bu ve geçen sezonki bütün lig maçları (skor, devre, şut, korner, kart, gol dakikaları), maç maç oyuncu istatistikleri, kadrolar, fikstür, açılış oranları (ESPN açık akışı) ve sakat / cezalı listeleri (Transfermarkt).
+- **Veri:** her takımın bu ve geçen sezonki bütün lig maçları (skor, devre, şut, korner, kart, gol dakikaları), maç maç oyuncu istatistikleri, kadrolar, fikstür, açılış oranları (ESPN açık akışı) ve sakat / cezalı listeleri (Transfermarkt). Avrupa kupalarında oynayan takımların kendi liglerindeki maçları da indirilir; bütün Avrupa takımları tek ortak modelde değerlendirilir.
 - **Model:** zaman ağırlıklı, rakip gücüne göre düzeltilmiş Poisson gol modeli. Maç; ilk yarı / ikinci yarı, ev / deplasman golleri olarak tek bir dağılıma açılır, bütün marketler ve aynı maç kombineleri bu dağılımdan hesaplanır. Korner ve kart için ayrı sayım modeli, oyuncular için 90 dakika başına üretim modeli çalışır.
 - **Site:** derleme adımı olmayan düz HTML + JS (`site/`). Kupon hesabı tarayıcıda yapılır.
 

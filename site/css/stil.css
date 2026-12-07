@@ -47,6 +47,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 16px 28px; }
 .bolum { margin-top: 26px; }
 .bolum-bas { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .bolum-bas .soluk { font-size: 13px; }
+.bolum-bas a.soluk { display: inline-flex; align-items: center; min-height: 40px; margin: -10px 0; }
 .kart { background: var(--panel); border: 1px solid var(--cizgi); border-radius: var(--r); }
 .etiket { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--govde); letter-spacing: .03em; text-transform: uppercase; background: var(--panel2); color: var(--soluk); white-space: nowrap; }
 .etiket.altin { background: rgba(233, 185, 73, .14); color: var(--altin); }
@@ -177,6 +178,8 @@ tbody tr[data-git] { cursor: pointer; } tbody tr[data-git]:hover td { background
 .oy-hucre.secili { background: rgba(233, 185, 73, .18); border-color: var(--altin); }
 .oy-hucre:disabled { background: none; color: var(--soluk2); font-weight: 400; cursor: default; }
 .sonuc { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font: 700 11px/1 var(--baslik); color: #0b0f17; }
+.tur { display: inline-block; min-width: 24px; padding: 1px 4px; margin-right: 2px; border-radius: 5px; font: 700 10px/1.5 var(--baslik); text-align: center; background: var(--panel2); color: var(--soluk); }
+.tur.av { background: rgba(106, 168, 255, .15); color: var(--mavi); }
 .sonuc.G { background: var(--yesil); } .sonuc.B { background: #9aa4b8; } .sonuc.M { background: var(--kirmizi); }
 .kutular { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .kutu { padding: 12px; border-radius: 12px; background: var(--panel2); }

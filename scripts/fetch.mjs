@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEAGUES, TR_NAMES, TM_TEAM_OVERRIDES, FIXTURE_DAYS, ESPN, UA } from './config.mjs';
+import { LEAGUES, EURO, TR_NAMES, TM_TEAM_OVERRIDES, FIXTURE_DAYS, ESPN, UA } from './config.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, 'cache');
@@ -141,8 +141,9 @@ function parseTM(html, kind) {
   const out = [];
   for (const r of rows) {
     const name = /class="?hauptlink"?>\s*<a title="([^"]+)"/.exec(r)?.[1];
-    const club = /no-border-rechts"><a title="([^"]+)"/.exec(r)?.[1];
-    if (!name || !club) continue;
+    const cm = /no-border-rechts"><a title="([^"]+)" href="\/([^/"]+)\//.exec(r);
+    const club = cm?.[1], slug = cm?.[2] || '';
+    if (!name || !club || /\bU(19|21|23)\b|\s(II|B)\s*$/.test(club)) continue;
     const pos = strip(/<\/tr>\s*<tr>\s*<td>([^<]*)<\/td>/.exec(r)?.[1] || '');
     const tds = [...r.matchAll(/<td class="(links[^"]*|zentriert|rechts)"[^>]*>([\s\S]*?)<\/td>/g)].map(m => [m[1], strip(m[2])]);
     let reason = tds.find(t => t[0].startsWith('links'))?.[1] || '';
@@ -154,7 +155,7 @@ function parseTM(html, kind) {
       if (!yc) continue;
       k = 'sınırda'; reason = `Sarı kart sınırında (${yc} sarı)`; until = '';
     }
-    out.push({ name: name.replace(/&#039;/g, "'"), club: club.replace(/&amp;/g, '&').trim(), pos, reason, until, kind: k });
+    out.push({ name: name.replace(/&#039;/g, "'"), club: club.replace(/&amp;/g, '&').trim(), pos, reason, until, kind: k, slug });
   }
   return out;
 }
@@ -163,7 +164,7 @@ async function fetchAbsences(lg) {
   const all = [];
   for (const [seg, kind] of [['verletztespieler', 'sakat'], ['sperrenausfaelle', 'cezalı']]) {
     for (let page = 1; page <= 4; page++) {
-      const html = await getText(`${base}/${seg}/wettbewerb/${lg.tmCode}${page > 1 ? '/page/' + page : ''}`);
+      const html = await getText(`${base}/${seg}/${lg.tmKind || 'wettbewerb'}/${lg.tmCode}${page > 1 ? '/page/' + page : ''}`);
       if (!html) { if (page === 1) return null; break; }
       const rows = parseTM(html, kind);
       all.push(...rows);
@@ -176,18 +177,21 @@ async function fetchAbsences(lg) {
 }
 
 export const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/đ/g, 'd').replace(/ł/g, 'l').replace(/æ/g, 'ae').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-const STOP = new Set(['fc', 'cf', 'ac', 'afc', 'as', 'ss', 'ssc', 'us', 'uc', 'jk', 'sk', 'fk', 'sfk', 'bb', 'ud', 'cd', 'rcd', 'rc', 'ca', 'club', 'calcio', 'de', 'futbol', 'kulubu', 'spor', 'real', 'bc', '1907', '1909', 'hellas', 'and', 'hove']);
-const teamTokens = s => norm(s).split(' ').filter(t => t && !STOP.has(t));
-function matchTeam(tmClub, teams) {
+const STOP = new Set(['fc', 'cf', 'ac', 'afc', 'as', 'ss', 'ssc', 'us', 'uc', 'jk', 'sk', 'fk', 'sfk', 'bb', 'ud', 'cd', 'rcd', 'rc', 'ca', 'club', 'calcio', 'de', 'futbol', 'kulubu', 'spor', 'real', 'bc', '1907', '1909', 'hellas', 'and', 'hove', 'sc', 'sv', 'vfb', 'vfl', 'tsg', 'rb', 'ogc', 'losc', 'krc', 'kaa', 'rsc', 'nk', 'gnk', 'hnk', 'pfc', 'fcsb', 'if', 'bk', 'ff', 'il', 'aik', 'ifk', '04', '05', '1899', 'the', 'city']);
+// Türkçe / Almanca şehir adları → ESPN'deki yazım
+const ALIAS = { munih: 'munich', munchen: 'munich', mailand: 'milan', milano: 'milan', neapel: 'napoli', rom: 'roma', athen: 'athens', atina: 'athens', lissabon: 'lisbon', lizbon: 'lisbon', kopenhagen: 'copenhagen', kopenhag: 'copenhagen', prag: 'prague', wien: 'vienna', viyana: 'vienna', belgrad: 'belgrade', warschau: 'warsaw', varsova: 'warsaw', bukarest: 'bucharest', bukres: 'bucharest', nikosia: 'nicosia', lefkosa: 'nicosia', genua: 'genoa', saloniki: 'thessaloniki', selanik: 'thessaloniki', brussel: 'brussels', bruksel: 'brussels', sevilla: 'seville', glasgow: 'glasgow', kiew: 'kyiv', kiev: 'kyiv', moskau: 'moscow', zagreb: 'zagreb', marsilya: 'marseille', internazionale: 'inter', inter: 'inter', lissabonn: 'lisbon', sporting: 'sporting', pilsen: 'plzen', bern: 'bern', donezk: 'donetsk', istanbul: '' };
+const teamTokens = s => norm(s).split(' ').map(t => ALIAS[t] ?? t).filter(t => t && !STOP.has(t));
+function matchTeam(tmClub, teams, slug = '') {
   const key = norm(tmClub);
   if (TM_TEAM_OVERRIDES[key]) return teams.find(t => t.espnName === TM_TEAM_OVERRIDES[key])?.id || null;
-  const a = teamTokens(tmClub); let best = null, bestScore = 0;
-  for (const t of teams) {
-    for (const cand of [t.name, t.espnName, t.short]) {
-      const b = teamTokens(cand); if (!a.length || !b.length) continue;
+  let best = null, bestScore = 0;
+  for (const src of [tmClub, slug.replace(/-/g, ' ')]) {
+    const a = teamTokens(src); if (!a.length) continue;
+    for (const t of teams) for (const cand of [t.name, t.espnName, t.short, t.loc]) {
+      const b = teamTokens(cand || ''); if (!b.length) continue;
       let hit = 0;
-      for (const x of a) if (b.some(y => y === x || (x.length > 4 && y.length > 4 && (y.startsWith(x) || x.startsWith(y))))) hit++;
-      const score = hit / Math.max(a.length, b.length) + (hit ? 0.01 * hit : 0);
+      for (const x of a) { if (b.includes(x)) hit += 1; else if (x.length > 4 && b.some(y => y.length > 4 && (y.startsWith(x) || x.startsWith(y)))) hit += 0.8; }
+      const score = hit / Math.max(a.length, b.length) + 0.01 * hit;
       if (score > bestScore) { bestScore = score; best = t.id; }
     }
   }
@@ -207,23 +211,23 @@ function matchPlayer(name, roster) {
 }
 
 // ---- Lig başına akış -----------------------------------------------------
-async function runLeague(lg) {
+async function runLeague(lg, known = new Set()) {
   console.log(`\n== ${lg.name} (${lg.id})`);
   const cacheFile = path.join(CACHE, `${lg.id}.json`);
   const cache = existsSync(cacheFile) ? JSON.parse(await readFile(cacheFile, 'utf8')) : { events: {} };
-  cache.events ||= {};
+  cache.events ||= {}; if (lg.euro) cache.dom ||= {};
 
   const tj = await getJSON(`${ESPN}/${lg.id}/teams`);
   const teams = (tj?.sports?.[0]?.leagues?.[0]?.teams || []).map(x => ({
     id: x.team.id, espnName: x.team.displayName, name: trName(x.team.displayName),
-    short: x.team.shortDisplayName || x.team.displayName, abbr: x.team.abbreviation,
+    short: x.team.shortDisplayName || x.team.displayName, abbr: x.team.abbreviation, loc: x.team.location || null,
     logo: x.team.logos?.[0]?.href || null, color: x.team.color || null,
   }));
   if (!teams.length) throw new Error('takım listesi boş');
 
   // takvimler: bu sezon, geçen sezon, fikstür
   let seasonYear = null;
-  const finished = new Map(), fixtures = new Map();
+  const finished = new Map(), fixtures = new Map(), domFinished = new Map();
   const now = Date.now();
   await pool(teams, 5, async t => {
     const cur = await getJSON(`${ESPN}/${lg.id}/teams/${t.id}/schedule`);
@@ -241,6 +245,14 @@ async function runLeague(lg) {
       const sides = Object.fromEntries(c.competitors.map(x => [x.homeAway, x.team.id]));
       fixtures.set(e.id, { id: e.id, date: e.date, home: sides.home, away: sides.away, venue: c.venue?.fullName || null });
     }
+    if (lg.euro) { // takımın kendi ligi ve bu sezonki lig maçları
+      const info = await getJSON(`${ESPN}/${lg.id}/teams/${t.id}`);
+      t.dom = info?.team?.leagueAbbrev || null;
+      if (t.dom && /^[a-z]{3}\.1$/.test(t.dom)) {
+        const ds = await getJSON(`${ESPN}/${t.dom}/teams/${t.id}/schedule`);
+        for (const e of ds?.events || []) if (e.competitions?.[0]?.status?.type?.completed) domFinished.set(e.id, t.dom);
+      }
+    }
   });
   console.log(`  takım ${teams.length}, biten maç ${finished.size}, fikstür ${fixtures.size}, sezon ${seasonYear}`);
 
@@ -255,6 +267,19 @@ async function runLeague(lg) {
     if (++done % 100 === 0) console.log(`   … ${done}/${missing.length}`);
   });
   if (bad) console.log(`  özetlenemeyen maç: ${bad}`);
+  if (lg.euro) {
+    for (const id of Object.keys(cache.dom)) if (known.has(id)) delete cache.dom[id];
+    const dm = [...domFinished.keys()].filter(id => !cache.dom[id] && !known.has(id));
+    console.log(`  indirilecek iç lig maçı: ${dm.length}`); done = 0;
+    await pool(dm, 6, async id => {
+      const slug = domFinished.get(id);
+      const sum = await getJSON(`${ESPN}/${slug}/summary?event=${id}`);
+      const ev = sum && compactEvent(sum, slug);
+      if (ev) cache.dom[id] = ev;
+      if (++done % 200 === 0) console.log(`   … ${done}/${dm.length}`);
+    });
+    for (const id of Object.keys(cache.dom)) known.add(id);
+  }
 
   // kadrolar
   const rosters = {};
@@ -294,7 +319,7 @@ async function runLeague(lg) {
   if (raw && raw.length) {
     const unmatchedClubs = new Set();
     absences = raw.map(a => {
-      const teamId = matchTeam(a.club, teams);
+      const teamId = matchTeam(a.club, teams, a.slug);
       if (!teamId) unmatchedClubs.add(a.club);
       const pid = teamId ? matchPlayer(a.name, rosters[teamId] || []) : null;
       return { ...a, teamId, pid };
@@ -312,7 +337,14 @@ async function runLeague(lg) {
   console.log(`  kayıt: ${Object.keys(cache.events).length} maç, ${sel.length} yaklaşan maç`);
 }
 
+const known = new Set();
 for (const lg of LEAGUES) {
   if (ONLY && lg.id !== ONLY) continue;
   try { await runLeague(lg); } catch (e) { console.error(`!! ${lg.id} başarısız:`, e.message); process.exitCode = 1; }
+}
+// Avrupa kupaları: dört ligin önbelleğindeki maçlar yeniden indirilmez
+for (const lg of LEAGUES) { const f = path.join(CACHE, `${lg.id}.json`); if (existsSync(f)) for (const id of Object.keys(JSON.parse(await readFile(f, 'utf8')).events || {})) known.add(id); }
+for (const lg of EURO) {
+  if (ONLY && lg.id !== ONLY) continue;
+  try { await runLeague(lg, known); } catch (e) { console.error(`!! ${lg.id} başarısız:`, e.message); process.exitCode = 1; }
 }

@@ -11,12 +11,12 @@ export const loadLeague = id => JSON.parse(readFileSync(path.join(ROOT, 'cache',
 const BIN = [['ms1', 'ms2'], ['ust25', 'alt25'], ['kgvar', 'kgyok'], ['iyust5', 'iyalt5'], ['ust15', 'alt15'], ['ust35', 'alt35'], ['iyust15', 'iyalt15'], ['2yust15', '2yalt15'], ['cs1x', 'csx2']];
 
 const BKEYS = ['ms1', 'msx', 'ms2', ...BIN.flat()];
-export function backtestLeague(events, P = PARAMS, minPrior = 150, lite = false) {
+export function backtestLeague(events, P = PARAMS, minPrior = 150, lite = false, filter = null) {
   const ms = [...events].sort((a, b) => a.date.localeCompare(b.date));
   for (const m of ms) m.t ??= +new Date(m.date);
   const rows = []; let fit = null, fitDay = '';
   for (let i = 0; i < ms.length; i++) {
-    const m = ms[i]; if (i < minPrior || m.home.ht == null) continue;
+    const m = ms[i]; if (i < minPrior || m.home.ht == null || (filter && !filter(m))) continue;
     const day = m.date.slice(0, 10);
     if (day !== fitDay) { fit = fitLeague(ms.slice(0, i), +new Date(day + 'T00:00:00Z'), P, lite); fitDay = day; }
     if (fit.goals.att[m.home.id] == null || fit.goals.att[m.away.id] == null) continue;
