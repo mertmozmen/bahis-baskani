@@ -1,0 +1,24 @@
+# Bahis Başkanı
+
+Süper Lig, Premier Lig, La Liga ve Serie A için istatistiğe dayalı maç analizi ve tahmin sitesi.
+
+- **Veri:** her takımın bu ve geçen sezonki bütün lig maçları (skor, devre, şut, korner, kart, gol dakikaları), maç maç oyuncu istatistikleri, kadrolar, fikstür, açılış oranları (ESPN açık akışı) ve sakat / cezalı listeleri (Transfermarkt).
+- **Model:** zaman ağırlıklı, rakip gücüne göre düzeltilmiş Poisson gol modeli. Maç; ilk yarı / ikinci yarı, ev / deplasman golleri olarak tek bir dağılıma açılır, bütün marketler ve aynı maç kombineleri bu dağılımdan hesaplanır. Korner ve kart için ayrı sayım modeli, oyuncular için 90 dakika başına üretim modeli çalışır.
+- **Site:** derleme adımı olmayan düz HTML + JS (`site/`). Kupon hesabı tarayıcıda yapılır.
+
+## Çalıştırma
+
+```bash
+npm run guncelle          # veriyi çek + tahminleri üret (site/data)
+python3 -m http.server 8795 --directory site
+```
+
+Ayar taraması ve geriye dönük test: `node scripts/backtest.mjs`
+
+## Yayın
+
+`.github/workflows/guncelle.yml` 4 saatte bir veriyi yeniler, tahminleri üretir ve GitHub Pages'e yayınlar. Maç önbelleği ve tahmin geçmişi `veri` dalında tek commit olarak tutulur.
+
+## Not
+
+Site bahis oynatmaz, bahis sitesine yönlendirmez. Gösterilen yüzdeler istatistiksel olasılıktır; kazanç garantisi değildir. 18+.

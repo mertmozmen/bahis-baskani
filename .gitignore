@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+# üretilen dosyalar: önbellek "veri" dalında tutulur, site verisi her derlemede yeniden yazılır
+cache/
+site/data/

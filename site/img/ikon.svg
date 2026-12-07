@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <symbol id="m" viewBox="0 0 40 40">
+    <path d="M20 2.5l13.5 5v11.2c0 8.3-5.4 14.6-13.5 18.8C11.900 33.300 6.500 27 6.500 18.700V7.500z" fill="#131a29" stroke="#e9b949" stroke-width="2.200" stroke-linejoin="round"/>
+    <path d="M20 9.800l2.500 5.300 5.800.7-4.300 4 1.100 5.700L20 22.700l-5.100 2.800 1.100-5.700-4.300-4 5.800-.7z" fill="#e9b949"/>
+    <path d="M13.500 29.200h13" stroke="#e9b949" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <use href="#m"/>
+</svg>

@@ -1,0 +1,68 @@
+name: Veriyi güncelle ve yayınla
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 */4 * * *'   # 4 saatte bir
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: yayin
+  cancel-in-progress: false
+
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Önbelleği "veri" dalından al
+        run: |
+          mkdir -p cache
+          if git fetch --depth=1 origin veri 2>/dev/null; then
+            git --work-tree=cache checkout FETCH_HEAD -- . && git reset -q
+            ls -la cache
+          else
+            echo "Önbellek yok; bütün maçlar baştan indirilecek."
+          fi
+
+      - name: Veriyi çek
+        run: node scripts/fetch.mjs || echo "::warning::Bazı ligler güncellenemedi; eldeki veriyle devam ediliyor."
+
+      - name: Tahminleri ve site verisini üret
+        run: node scripts/build.mjs
+
+      - name: Önbelleği "veri" dalına yaz (tek commit, geçmiş birikmez)
+        run: |
+          tmp=$(mktemp -d)
+          cp cache/*.json "$tmp"/
+          cd "$tmp"
+          git init -q -b veri
+          git add .
+          git -c user.name="bahis-baskani-bot" -c user.email="actions@users.noreply.github.com" commit -qm "veri $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" veri
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  yayinla:
+    needs: derle
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - id: yayin
+        uses: actions/deploy-pages@v4

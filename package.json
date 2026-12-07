@@ -1,0 +1,1 @@
+{"type":"module","name":"bahis-baskani","private":true,"scripts":{"veri":"node scripts/fetch.mjs","derle":"node scripts/build.mjs","guncelle":"node scripts/fetch.mjs && node scripts/build.mjs"}}
