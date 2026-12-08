@@ -506,7 +506,7 @@ for (const fx of allFixtures) {
   // hüküm: kısa ve net
   const one = why.pro[0]?.t, two = why.pro[1]?.t;
   let h;
-  if (!clear) h = `Favori yok. ${f.fav.name} kâğıt üstünde yarım adım önde (${pc(f.pFav)}), ama maç sonucunda taraf tutmak yazı turadan farksız. Gol ve korner marketlerine bak.`;
+  if (!clear) h = `Favori yok. ${f.fav.name} kâğıt üstünde yarım adım önde (${pc(f.pFav)}), ama maç sonucunda taraf tutmak yazı turadan farksız. ${fx.lite ? 'Gol marketlerine bak.' : 'Gol ve korner marketlerine bak.'}`;
   else if (lvl === 'yüksek') h = `${f.fav.name} favori görünüyor (${pc(pF)}) ama bu maç tuzak. ${f.dog.name} kazanırsa şaşırmam: ihtimal ${pc(pS)}, adil oran ${fairOdd(pS)}.${one ? ' ' + one : ''}${two ? ' ' + two : ''}`;
   else if (lvl === 'orta') h = `${f.fav.name} favori (${pc(pF)}), ama rahat bir maç değil. ${f.dog.name} için sürpriz ihtimali ${pc(pS)}.${one ? ' ' + one : ''}`;
   else if (pF >= PMAXF) h = `${f.fav.name} net favori (${pc(pF)}). ${f.dog.name} için sayılar bir şey söylemiyor; sürpriz beklemiyorum. Ama adil oran ${fairOdd(pF)}: tek başına oynamaya değmez, handikaba ya da gol marketlerine bak.`;
