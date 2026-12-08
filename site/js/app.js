@@ -904,4 +904,6 @@ load('meta').then(m => {
   for (const l of m.leagues) { LG[l.id] = l.name; KISA[l.id] ??= l.short; LIG[l.id] = l; }
   CANLI_LG = m.leagues.filter(l => !l.lite && !l.sp).map(l => l.id);
   $('#guncelleme').textContent = 'Son güncelleme: ' + fKisa.format(new Date(m.updatedAt));
+  // kendi alan adındaki kopya GitHub'daki paketten beslenir; veri bayatladıysa eşitlemeyi dürt
+  if (location.protocol === 'https:' && !/(^|\.)github\.io$/.test(location.hostname) && Date.now() - +new Date(m.updatedAt) > 5 * 3600e3) fetch('guncelle.php').catch(() => {});
 }).catch(() => {}).finally(() => { renderSlip(); route(); });

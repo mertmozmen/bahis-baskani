@@ -55,6 +55,14 @@ jobs:
           git -c user.name="bahis-baskani-bot" -c user.email="actions@users.noreply.github.com" commit -qm "veri $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" veri
 
+      - name: Site paketini hazırla (algowai.shop kopyası bunu çeker)
+        run: |
+          cd site
+          rm -f paket.zip
+          zip -qr ../paket.zip .
+          mv ../paket.zip paket.zip
+          ls -la paket.zip
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -69,3 +77,12 @@ jobs:
     steps:
       - id: yayin
         uses: actions/deploy-pages@v4
+
+      - name: algowai.shop kopyasını güncelle
+        run: |
+          sleep 45
+          for i in 1 2 3; do
+            if curl -fsS -m 150 https://algowai.shop/guncelle.php; then exit 0; fi
+            sleep 130
+          done
+          echo "::warning::algowai.shop güncellenemedi; site açıldığında kendini yeniler."

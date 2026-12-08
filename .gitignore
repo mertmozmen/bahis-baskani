@@ -3,3 +3,4 @@ node_modules/
 # üretilen dosyalar: önbellek "veri" dalında tutulur, site verisi her derlemede yeniden yazılır
 cache/
 site/data/
+site/paket.zip

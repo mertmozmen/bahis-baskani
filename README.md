@@ -16,6 +16,7 @@ Ayrıntılar:
 - **Canlı:** maç oynanırken tarayıcı skor tablosunu 45 saniyede bir okur; kalan süre için yüksek / orta / düşük güvenli öneriler çıkarır (`site/js/canli.js`, derlemede geçmiş maçlarla sınanır). Basketbolda maç içi model `site/js/canli-b.js`; ayarları `node scripts/ayar-canli-b.mjs` ile geçmiş çeyrek skorlarından seçilir.
 - **Kupon testi (`#/analiz`):** kullanıcı başka yerde yaptığı kuponu girer; seçimlerin ve kuponun tutma olasılığı, adil oran ve girilen toplam orana göre beklenen değer tarayıcıda hesaplanır.
 - **Elle notlar:** `veri/notlar.json` — sözleşme primi, baskı, saha durumu gibi otomatik kaynağı olmayan bilgiler buraya yazılır; notu olan oyuncu, oyuncu seçimlerinde öne alınır.
+- **Kendi alan adı:** https://algowai.shop Hostinger'da duran bir kopyadır. Her derlemede `site/paket.zip` üretilir; sunucudaki `guncelle.php` (kaynağı `sunucu/`) bu paketi GitHub Pages'ten çekip açar. Yayın işi bittiğinde bu adresi çağırır; site de verisi 5 saatten eskiyse kendisi çağırır.
 - **Site:** derleme adımı olmayan düz HTML + JS (`site/`). Kupon hesabı tarayıcıda yapılır.
 
 ## Çalıştırma

@@ -1,0 +1,39 @@
+# === SECURITY HEADERS ===
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+<FilesMatch "^(\.env(\..*)?|\.git.*|\.htaccess|\.htpasswd|\.gitignore|\.user\.ini|package(-lock)?\.json|README\.md|.*\.log|.*\.bak|.*\.sql|.*\.tar(\.gz)?|.*\.yeni)$">
+    Require all denied
+</FilesMatch>
+RedirectMatch 403 (?i)^/(\.git|\.env|\.svn|node_modules)
+
+<IfModule mod_headers.c>
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header unset X-Powered-By
+    Header always unset Server
+</IfModule>
+
+Options -Indexes
+# === END SECURITY HEADERS ===
+
+# === BAHIS BASKANI: veri 4 saatte bir yenilenir, uzun süre önbellekte kalmasın ===
+<IfModule mod_headers.c>
+    <FilesMatch "\.json$">
+        Header set Cache-Control "public, max-age=120"
+    </FilesMatch>
+    <FilesMatch "\.(js|css)$">
+        Header set Cache-Control "public, max-age=300"
+    </FilesMatch>
+    <FilesMatch "\.html$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE application/json application/javascript text/css text/html image/svg+xml
+</IfModule>
