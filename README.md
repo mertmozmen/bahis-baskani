@@ -1,6 +1,13 @@
 # Bahis Başkanı
 
-Süper Lig, Premier Lig, La Liga, Serie A ve Avrupa kupaları (Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi) için istatistiğe dayalı maç analizi ve tahmin sitesi.
+Futbolda 19 lig ve kupa, basketbolda 4 lig için istatistiğe dayalı maç analizi ve tahmin sitesi.
+
+- **Tam veri (ESPN):** Süper Lig, Premier Lig, La Liga, Serie A, Serie B, İspanya Liga F, Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi.
+- **Yalnız skor (Flashscore, `scripts/fetch-ek.mjs`):** UEFA Gençlik Ligi, İngiltere Profesyonel Gelişim Ligi, Portekiz Liga Next Gen U23, İspanya Tercera Federación (18 grup), Karadağ 1. CFL, Suudi Arabistan 1. Lig, Lübnan, Uganda, Endonezya, Jamaika. Maç sonucu, gol ve ilk yarı marketleri; korner, kart, oyuncu marketi ve canlı ekran yok.
+- **Basketbol (`scripts/basket.mjs`, `scripts/build-basket.mjs`):** NBA ve NCAA Kadınlar (ESPN), Arjantin LNB ve Uruguay ligi (Flashscore). Kazanan, handikap, toplam sayı, takım toplamları, ilk yarı. Piyasa çizgisi olan maçta model o çizgiyle harmanlanır.
+- **Zayıf lig kuralı:** geriye dönük testte tabanı geçemeyen ligin seçimleri “model zayıf” uyarısıyla gösterilir, kuponlara girmez.
+
+Ayrıntılar:
 
 - **Veri:** her takımın bu ve geçen sezonki bütün lig maçları (skor, devre, şut, korner, kart, gol dakikaları), maç maç oyuncu istatistikleri, kadrolar, fikstür, açılış oranları (ESPN açık akışı) ve sakat / cezalı listeleri (Transfermarkt). Avrupa kupalarında oynayan takımların kendi liglerindeki maçları da indirilir; bütün Avrupa takımları tek ortak modelde değerlendirilir.
 - **Model:** zaman ağırlıklı, rakip gücüne göre düzeltilmiş Poisson gol modeli. Maç; ilk yarı / ikinci yarı, ev / deplasman golleri olarak tek bir dağılıma açılır, bütün marketler ve aynı maç kombineleri bu dağılımdan hesaplanır. Korner ve kart için ayrı sayım modeli, oyuncular için 90 dakika başına üretim modeli çalışır.
@@ -13,7 +20,8 @@ Süper Lig, Premier Lig, La Liga, Serie A ve Avrupa kupaları (Şampiyonlar Ligi
 ## Çalıştırma
 
 ```bash
-npm run guncelle          # veriyi çek + tahminleri üret (site/data)
+npm run guncelle          # veriyi çek (ESPN + küçük ligler + basketbol) + tahminleri üret (site/data)
+node scripts/fetch-ek.mjs --lig=nba   # tek ligi yenile
 python3 -m http.server 8795 --directory site
 ```
 

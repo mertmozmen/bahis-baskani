@@ -16,6 +16,11 @@ const fTarih = new Intl.DateTimeFormat('tr-TR', { timeZone: TZ, day: '2-digit', 
 const LG = { 'tur.1': 'Süper Lig', 'eng.1': 'Premier Lig', 'esp.1': 'La Liga', 'ita.1': 'Serie A', 'uefa.champions': 'Şampiyonlar Ligi', 'uefa.europa': 'Avrupa Ligi', 'uefa.europa.conf': 'Konferans Ligi' };
 const KISA = { 'tur.1': 'SL', 'eng.1': 'PL', 'esp.1': 'LL', 'ita.1': 'SA', 'uefa.champions': 'ŞL', 'uefa.europa': 'AL', 'uefa.europa.conf': 'KL' };
 const lgAd = id => LG[id] || 'Lig';
+const LIG = {};
+let CANLI_LG = Object.keys(LG);
+const basket = f => f?.sp === 'b';
+const sayi = (x, d = 1) => tr(x, d);
+const isaretli = x => (x > 0 ? '+' : x < 0 ? '−' : '') + tr(Math.abs(x), 1);
 
 const cache = {};
 const load = name => (cache[name] ??= fetch(`data/${name}.json`).then(r => { if (!r.ok) throw new Error(name); return r.json(); }));
@@ -37,6 +42,7 @@ const inSlip = key => slip.some(l => l.key === key);
 const reg = new Map(); let regN = 0;
 function payload(f, key, label, leg, p) { return { key: `${f.id}|${key}`, fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, label, leg, p }; }
 function pickPayload(f, x) {
+  if (x.t === 'b') return payload(f, `b:${x.k}`, x.label, { t: 'b', k: x.k, p: x.p }, x.p);
   if (x.t === 's') return payload(f, `s:${x.k}`, x.label, { t: 's', k: x.k }, x.p);
   if (x.t === 'c') return payload(f, `c:${x.st}:${x.dir}:${x.line}`, x.label, { t: 'i', p: x.p }, x.p);
   if (x.t === 'pg' || (x.t === 'p' && x.kind === 'gol')) return payload(f, `p:${x.pid}:gol`, x.label, { t: 'pg', side: x.side, q: x.q }, x.p ?? (1 - Math.exp(-(x.side === 'h' ? f.m.lh : f.m.la) * x.q)));
@@ -47,17 +53,35 @@ const secBtn = (pl, etiket) => `<button type="button" class="sec ${pcls(pl.p)}${
   <span class="ad">${etiket ? `<span class="etiket ${etiket === 'güvenli' ? 'yesil' : etiket === 'oyuncu' ? 'mavi' : etiket === 'riskli' || etiket === 'sürpriz' ? 'kirmizi' : 'altin'}">${esc(etiket)}</span> ` : ''}${esc(pl.label)}</span>
   <span class="alt3"><span class="yz">${pct(pl.p)}</span><span class="oran" title="Adil oran">${oran(pl.p)}</span></span><i class="dolgu" style="width:${Math.round(pl.p * 100)}%"></i></button>`;
 
+// Basketbolda aynı maçtaki seçimler: aynı ölçüye (fark, toplam…) bakan seçimler aralık olarak birleştirilir
+function basketJoint(legs) {
+  const dims = new Map(); let p = 1, karisik = false;
+  const koy = (d, yon, sinir, pr) => { if (!dims.has(d)) dims.set(d, { lo: -Infinity, hi: Infinity, pLo: 1, pHi: 1 }); const o = dims.get(d); if (yon > 0) { if (sinir > o.lo) o.lo = sinir; o.pLo = Math.min(o.pLo, pr); } else { if (sinir < o.hi) o.hi = sinir; o.pHi = Math.min(o.pHi, pr); } };
+  const iy = new Set();
+  for (const l of legs) {
+    const k = l.leg.k || '', a = k.split(':');
+    if (k === 'ms1') koy('m', 1, 0, l.p); else if (k === 'ms2') koy('m', -1, 0, l.p);
+    else if (a[0] === 'h') koy('m', a[2] === '1' ? 1 : -1, -a[1], l.p);
+    else if (a[0] === 'iy') { iy.add(a[1]); if (iy.size > 1) return { p: 0, karisik }; p *= l.p; }
+    else if (a.length === 3) koy(a[0], a[2] === 'u' ? 1 : -1, +a[1], l.p);
+    else p *= l.p;
+  }
+  if (dims.size + (iy.size ? 1 : 0) > 1) karisik = true;
+  for (const o of dims.values()) p *= o.lo >= o.hi ? 0 : Math.max(0, o.pLo + o.pHi - 1);
+  return { p, karisik };
+}
 function slipCalc(fx) {
   const byF = new Map(); for (const l of slip) { if (!byF.has(l.fid)) byF.set(l.fid, []); byF.get(l.fid).push(l); }
-  let p = 1, joint = false, stale = false, conflict = false;
+  let p = 1, joint = false, stale = false, conflict = false, karisik = false;
   for (const [fid, legs] of byF) {
     const f = fx.find(x => x.id === fid);
     if (!f) { stale = true; for (const l of legs) p *= l.p; continue; }
     if (legs.length === 1) { p *= legs[0].p; continue; }
+    if (basket(f)) { const b = basketJoint(legs); joint = true; if (b.karisik) karisik = true; if (b.p < 1e-6) conflict = true; p *= b.p; continue; }
     const j = jointProb(statesOf(f), legs.map(l => l.leg)); joint = true;
     if (j < 1e-6) conflict = true; p *= j;
   }
-  return { p, joint, stale, conflict, matches: byF.size };
+  return { p, joint, stale, conflict, karisik, matches: byF.size };
 }
 async function renderSlip() {
   const n = slip.length;
@@ -70,6 +94,7 @@ async function renderSlip() {
     `<div class="ozet"><div><span>Toplam olasılık</span><b class="${pcls(c.p)}">${c.p < 0.01 && c.p > 0 ? '%' + tr(c.p * 100, 1) : pct(c.p)}</b></div><div><span>Adil oran (${n} seçim, ${c.matches} maç)</span><b class="altin">${oran(c.p)}</b></div></div>` +
     (c.conflict ? `<p class="kupon-not uyari">Aynı maçtaki bazı seçimler birlikte gerçekleşemiyor; birini kaldır.</p>` : '') +
     (c.joint ? `<p class="kupon-not">Aynı maçtaki seçimler birbirine bağlı olduğu için çarpılmadı, birlikte gerçekleşme olasılığı hesaplandı.</p>` : '') +
+    (c.karisik ? `<p class="kupon-not">Basketbolda aynı maçtan farklı türde seçimler (örneğin kazanan ile toplam sayı) birbirinden bağımsız sayıldı; gerçekte az da olsa bağlıdırlar.</p>` : '') +
     (c.stale ? `<p class="kupon-not">Bazı maçlar listeden çıktı (başlamış ya da bitmiş olabilir); eski olasılıkla sayıldı.</p>` : '') +
     `<p class="kupon-not">Adil oran, modele göre marjsız orandır. Bir bahis sitesindeki toplam oran bunun altındaysa beklenen değer eksidir.</p>
     <div class="kupon-eylem"><button type="button" class="tam" id="kuponKopya">Metin olarak kopyala</button><button type="button" class="tam" id="kuponTemizle">Temizle</button></div>`;
@@ -91,51 +116,72 @@ addEventListener('popstate', () => closeSlip(true));
 addEventListener('keydown', e => { if (e.key === 'Escape') closeSlip(); });
 
 // ---- sayfalar ---------------------------------------------------------------------
-let ligFiltre = 'hepsi';
+let ligFiltre = 'hepsi', katFiltre = 'hepsi', macLimit = 30;
+const fSaatNo = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });
+const geceMi = f => +fSaatNo.format(new Date(f.date)) < 8;
+const katUygun = (f, k) => k === 'hepsi' || (k === 'gece' ? geceMi(f) : k === 'basket' ? basket(f) : !basket(f));
+const KATLAR = [['hepsi', 'Tümü'], ['gece', 'Gece maçları'], ['futbol', 'Futbol'], ['basket', 'Basketbol']];
 function macKart(f) {
-  const xs = f.top.slice(0, 3);
-  return `<article class="kart mk">
-    <a href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
-      <div class="mk-ust"><span class="etiket">${esc(lgAd(f.lg))}</span>${f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${basladi(f) ? ' canli' : ''}">${basladi(f) ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
-      <div class="takimlar">
-        <div class="tk">${arma(f.home)}<span class="ad">${esc(f.home.n)}</span>${formHtml(f.form.h)}<span class="xg" title="Beklenen gol">${tr(f.m.lh)}</span></div>
-        <div class="tk">${arma(f.away)}<span class="ad">${esc(f.away.n)}</span>${formHtml(f.form.a)}<span class="xg" title="Beklenen gol">${tr(f.m.la)}</span></div>
-      </div>
-      <div class="cubuk" role="img" aria-label="Maç sonucu olasılıkları: ev ${pct(f.pr.ms1)}, beraberlik ${pct(f.pr.msx)}, deplasman ${pct(f.pr.ms2)}">
+  const xs = f.top.slice(0, 3), b = basket(f), bas = basladi(f), canliVar = !b && !f.lite;
+  const bek = b ? [tr(f.b.eh, 1), tr(f.b.ea, 1), 'Beklenen sayı'] : [tr(f.m.lh), tr(f.m.la), 'Beklenen gol'];
+  const cubuk = b
+    ? `<div class="cubuk" role="img" aria-label="Kazanma olasılıkları: ${esc(f.home.n)} ${pct(f.pr.ms1)}, ${esc(f.away.n)} ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>
+      <div class="cubuk-ack"><span>${f.neutral ? '1. takım' : 'Ev sahibi'}</span><span>${f.neutral ? '2. takım' : 'Deplasman'}</span></div>`
+    : `<div class="cubuk" role="img" aria-label="Maç sonucu olasılıkları: ev ${pct(f.pr.ms1)}, beraberlik ${pct(f.pr.msx)}, deplasman ${pct(f.pr.ms2)}">
         <span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="cx" style="flex:${f.pr.msx}">${pct(f.pr.msx)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span>
       </div>
-      <div class="cubuk-ack"><span>MS 1</span><span>X</span><span>MS 2</span></div>
+      <div class="cubuk-ack"><span>MS 1</span><span>X</span><span>MS 2</span></div>`;
+  const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
+  return `<article class="kart mk">
+    <a href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
+      <div class="mk-ust"><span class="etiket lig">${esc(lgAd(f.lg))}</span>${f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      <div class="takimlar">
+        <div class="tk">${arma(f.home)}<span class="ad">${esc(f.home.n)}</span>${formHtml(f.form.h)}<span class="xg" title="${bek[2]}">${bek[0]}</span></div>
+        <div class="tk">${arma(f.away)}<span class="ad">${esc(f.away.n)}</span>${formHtml(f.form.a)}<span class="xg" title="${bek[2]}">${bek[1]}</span></div>
+      </div>
+      ${cubuk}
     </a>
-    <div class="secimler">${basladi(f) ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
-    <div class="mk-alt"><span>${f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : ''}</span><a href="#/mac/${f.id}">Tüm marketler ›</a></div>
+    <div class="secimler">${bas ? (canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı ekran yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
+    <div class="mk-alt"><span>${alt}</span><a href="#/mac/${f.id}">Tüm marketler ›</a></div>
   </article>`;
 }
+const suzulen = fixtures => fixtures.filter(f => katUygun(f, katFiltre) && (ligFiltre === 'hepsi' || f.lg === ligFiltre));
 function fixtureList(fixtures) {
-  const fs = fixtures.filter(f => ligFiltre === 'hepsi' || f.lg === ligFiltre);
-  if (!fs.length) return `<p class="soluk">Bu ligde önümüzdeki günlerde maç görünmüyor.</p>`;
+  const fs = suzulen(fixtures);
+  if (!fs.length) return `<p class="soluk">Bu seçimde önümüzdeki günlerde maç görünmüyor.</p>`;
   const days = new Map();
-  for (const f of fs) { const k = fGun.format(new Date(f.date)); if (!days.has(k)) days.set(k, []); days.get(k).push(f); }
-  return [...days].map(([d, list]) => `<h3 class="gun-bas">${esc(d)}</h3><div class="maclar">${list.map(macKart).join('')}</div>`).join('');
+  for (const f of fs.slice(0, macLimit)) { const k = fGun.format(new Date(f.date)); if (!days.has(k)) days.set(k, []); days.get(k).push(f); }
+  return [...days].map(([d, list]) => `<h3 class="gun-bas">${esc(d)}</h3><div class="maclar">${list.map(macKart).join('')}</div>`).join('') +
+    (fs.length > macLimit ? `<button type="button" class="tam" id="dahaFazla" style="margin-top:18px">Daha fazla göster · ${fs.length - macLimit} maç daha</button>` : '');
 }
+function ligSecHtml(fixtures) {
+  const say = new Map(); for (const f of fixtures) if (katUygun(f, katFiltre)) say.set(f.lg, (say.get(f.lg) || 0) + 1);
+  const ops = ids => ids.filter(id => say.has(id)).map(id => `<option value="${id}"${ligFiltre === id ? ' selected' : ''}>${esc(lgAd(id))} (${say.get(id)})</option>`).join('');
+  const ids = Object.keys(LIG), fut = ops(ids.filter(id => !LIG[id].sp)), bas = ops(ids.filter(id => LIG[id].sp === 'b'));
+  return `<option value="hepsi">Tüm ligler (${[...say.values()].reduce((a, b) => a + b, 0)})</option>${fut ? `<optgroup label="Futbol">${fut}</optgroup>` : ''}${bas ? `<optgroup label="Basketbol">${bas}</optgroup>` : ''}`;
+}
+const katCipHtml = fixtures => KATLAR.map(([id, n]) => `<button type="button" class="cip${katFiltre === id ? ' aktif' : ''}" data-kat="${id}">${n} <small>${fixtures.filter(f => katUygun(f, id)).length}</small></button>`).join('');
+function macYenile(d, hepsi) { if (hepsi) { $('#katCip').innerHTML = katCipHtml(d.fixtures); $('#ligSec').innerHTML = ligSecHtml(d.fixtures); } $('#macListe').innerHTML = fixtureList(d.fixtures); }
 async function pageHome() {
   const [d, meta] = await Promise.all([load('fikstur'), load('meta')]);
-  const cips = [['hepsi', 'Tümü'], ...meta.leagues.map(l => [l.id, l.name])];
+  const nF = meta.leagues.filter(l => !l.sp).length, nB = meta.leagues.filter(l => l.sp === 'b').length;
   return `<section class="giris">
       <div><h1>Bu haftanın maçları, olasılıklarıyla</h1>
-      <p>Dört lig ve üç Avrupa kupasında her takımın son 20 maçı, oyuncu istatistikleri ve sakat–cezalı listeleriyle çalışan istatistik modeli; maç sonucundan alt/üste, ilk yarıdan korner, kart ve oyuncu seçimlerine kadar her şeyin olasılığını hesaplar. Favoriyi de sürprizi de açıkça söyler; adil oranı 1,35'in altında kalan seçimi önermez.</p></div>
+      <p>Futbolda ${nF} lig ve kupa, basketbolda ${nB} lig. Büyük liglerde her takımın son 20 maçı, oyuncu istatistikleri ve sakat–cezalı listeleriyle; küçük liglerde ve basketbolda skor verisiyle çalışan istatistik modeli her maçın olasılıklarını hesaplar. Favoriyi de sürprizi de açıkça söyler; adil oranı 1,35'in altında kalan seçimi önermez.</p></div>
       <div class="sayilar">
         <div class="sayi"><b>${meta.counts.fixtures}</b><span>maç tahmini</span></div>
         <div class="sayi"><b>${meta.counts.matches.toLocaleString('tr-TR')}</b><span>işlenen maç</span></div>
+        <div class="sayi"><b>${nF + nB}</b><span>lig ve kupa</span></div>
         <div class="sayi"><b>${meta.counts.players.toLocaleString('tr-TR')}</b><span>oyuncu</span></div>
-        <div class="sayi"><b>${meta.counts.absences}</b><span>sakat / cezalı</span></div>
       </div>
     </section>
     ${d.bankolar.length ? `<section class="bolum"><div class="bolum-bas"><h2>En güvenilir seçimler</h2><a class="soluk" href="#/kuponlar">Hazır kuponlar ›</a></div>
-      <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); const pl = pickPayload(f, l); return `<div class="kart banko"><span class="mac">${esc(l.match)}</span><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const pl = pickPayload(f, l); return `<div class="kart banko"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     ${(d.surprizler || []).length ? `<section class="bolum"><div class="bolum-bas"><h2>Sürpriz adayları</h2><a class="soluk" href="#/karne">Sürpriz karnesi ›</a></div>
-      <div class="serit">${d.surprizler.map(l => { const f = d.fixtures.find(x => x.id === l.fid); const dog = f.sur.dog === 'h' ? f.home : f.away; const pl = payload(f, `s:${l.k}`, `${dog.n} kazanır (${l.label})`, { t: 's', k: l.k }, l.p); return `<div class="kart banko sur"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(dog.n)} kazanır</span><span class="neden-kisa">${esc(l.why || 'Favori sanıldığı kadar önde değil.')}</span><div class="satir"><span class="yuzde y-dus">${pct(l.p)} <small>oran ${oran(l.p)}</small></span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="serit">${d.surprizler.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const dog = f.sur.dog === 'h' ? f.home : f.away; const pl = payload(f, `s:${l.k}`, `${dog.n} kazanır (${l.label})`, { t: 's', k: l.k }, l.p); return `<div class="kart banko sur"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(dog.n)} kazanır</span><span class="neden-kisa">${esc(l.why || 'Favori sanıldığı kadar önde değil.')}</span><div class="satir"><span class="yuzde y-dus">${pct(l.p)} <small>oran ${oran(l.p)}</small></span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     <section class="bolum"><div class="bolum-bas"><h2>Maçlar</h2><span class="soluk">Saatler Türkiye saatiyle</span></div>
-      <div class="cipler" id="ligCip">${cips.map(([id, n]) => `<button type="button" class="cip${ligFiltre === id ? ' aktif' : ''}" data-lig="${id}">${esc(n)}</button>`).join('')}</div>
+      <div class="cipler" id="katCip">${katCipHtml(d.fixtures)}</div>
+      <label class="lig-sec"><span>Lig</span><select id="ligSec" aria-label="Lig seç">${ligSecHtml(d.fixtures)}</select></label>
       <div id="macListe">${fixtureList(d.fixtures)}</div>
     </section>`;
 }
@@ -145,26 +191,70 @@ function eksikHtml(t, list) {
   const lbl = { sakat: ['Sakat', 'kirmizi'], 'cezalı': ['Cezalı', 'kirmizi'], 'sınırda': ['Kart sınırı', 'altin'], 'dönüyor': ['Dönüyor', 'yesil'] };
   return `<div><h3 class="sol-h">${arma(t, 'k')} ${esc(t.n)}</h3><div class="eksik-liste">${list.length ? list.map(a => `<div class="eksik"><span class="etiket ${lbl[a.k]?.[1] || ''}">${lbl[a.k]?.[0] || esc(a.k)}</span><span><span class="n">${esc(a.n)}</span> <span class="a">${esc(a.pos || '')}${a.why && a.k !== 'sınırda' ? ' · ' + esc(a.why) : a.k === 'sınırda' ? ' · ' + esc(a.why.replace('Sarı kart sınırında ', '')) : ''}${a.until ? ' · dönüş: ' + esc(a.until) : ''}${a.note ? ' · ' + esc(a.note) : ''}</span></span></div>`).join('') : '<span class="soluk">Bildirilen eksik yok.</span>'}</div></div>`;
 }
+// ---- basketbol maç sayfası ------------------------------------------------------------
+const bEtiket = (g, x) => g.id === 'btot' ? 'Toplam ' + x.label : x.label;
+const bGrup = (f, g, cls = '') => `<section class="kart grup ${cls}"><h3>${esc(g.name)}${g.note ? ` <small>${esc(g.note)}</small>` : ''}</h3><div class="izgara ${g.items.length === 3 ? 'uc' : 'iki'}">${g.items.map(x => secBtn(payload(f, `b:${x.k}`, bEtiket(g, x), { t: 'b', k: x.k, p: x.p }, x.p))).join('')}</div></section>`;
+const zayifNot = f => f.kupon === false ? `<p class="kart grup genis uyari-kutu"><b>Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; bu yüzden seçimleri hazır kuponlara alınmıyor. Olasılıkları temkinli oku.</p>` : '';
+function pageMatchB(f, tab) {
+  const TABS = [['ozet', 'Özet'], ['cizgi', 'Handikap · Toplam'], ['takim', 'Takım sayıları'], ['yari', 'İlk yarı']];
+  if (!TABS.some(([k]) => k === tab)) tab = 'ozet';
+  const g = id => f.mk.find(x => x.id === id), grup = (id, cls) => g(id) ? bGrup(f, g(id), cls) : '';
+  const od = f.odds, fav = f.b.m >= 0 ? f.home : f.away;
+  let body = '';
+  if (tab === 'ozet') {
+    body = `<div class="mac-duzen">
+      ${zayifNot(f)}
+      <section class="kart grup genis hukum"><h3>Başkanın hükmü</h3><p class="hukum-yazi">${esc(f.hukum)}</p></section>
+      <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
+      ${grup('bms')}${grup('bpiyasa')}
+      <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
+        <span class="l">${tr(f.b.eh, 1)}</span><span class="o">Sayı</span><span class="r">${tr(f.b.ea, 1)}</span>
+        </div><p class="soluk" style="font-size:13px;margin:10px 0 0">Beklenen fark: ${esc(fav.n)} ${tr(Math.abs(f.b.m), 1)} sayı · beklenen toplam: ${tr(f.b.t, 1)}.${od?.sp != null || od?.ou != null ? ` Piyasa çizgisi: ${od.sp != null ? `${esc(f.home.n)} ${isaretli(od.sp)}` : ''}${od.sp != null && od.ou != null ? ' · ' : ''}${od.ou != null ? `toplam ${tr(od.ou, 1)}` : ''}.` : ''}</p></section>
+      <section class="kart grup"><h3>Analiz</h3><ul class="notlar">${f.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
+      ${f.h2h?.length ? `<section class="kart grup genis"><h3>Aralarındaki maçlar <small>Son ${f.h2h.length} maç</small></h3><div class="h2h">${f.h2h.map(m => `<div class="h2-satir"><span class="soluk">${fTarih.format(new Date(m.d))}</span><span class="${m.hn === f.home.n ? 'biz' : ''}">${esc(m.hn)}</span><b>${m.hs}-${m.as}</b><span class="${m.hn === f.home.n ? '' : 'biz'}">${esc(m.an)}</span></div>`).join('')}</div></section>` : ''}
+    </div>
+    <p class="soluk" style="font-size:13px">Basketbol modeli yalnızca skorlara bakar: sakatlık, dinlendirilen oyuncu ve kadro değişikliğini bilmez. Piyasa çizgisi olan maçlarda beklenti o çizgiyle harmanlanır. Oyuncu marketi ve canlı öneri yoktur.</p>`;
+  } else if (tab === 'cizgi') body = `<div class="mac-duzen">${grup('bhnd', 'genis')}${grup('btot', 'genis')}</div><p class="soluk" style="font-size:13px">Handikapta eksi işaret, takımın o farktan fazla kazanması gerektiğini gösterir. Uzatmalar dahildir.</p>`;
+  else if (tab === 'takim') body = `<div class="mac-duzen">${grup('btth')}${grup('btta')}</div>`;
+  else body = g('biy') || g('biyt') ? `<div class="mac-duzen">${grup('biy')}${grup('biyt')}</div>` : `<p class="soluk">Bu ligde çeyrek skorları olmadığı için ilk yarı tahmini yok.</p>`;
+  return `<a class="geri" href="#/">‹ Maçlar</a>
+    <section class="kart mac-bas">
+      <div class="ust2"><span class="etiket">${esc(lgAd(f.lg))}</span><span>${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}</span>${f.venue ? `<span>${esc(f.venue)}</span>` : ''}${f.neutral ? '<span>Tarafsız saha</span>' : ''}</div>
+      <div class="karsi">
+        <a class="t" href="#/takim/${f.home.id}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rec?.h ? esc(f.rec.h) : ''} ${formHtml(f.form.h)}</span></a>
+        <div class="orta"><span class="bek">${tr(f.b.eh, 0)} – ${tr(f.b.ea, 0)}</span><small>beklenen sayı</small></div>
+        <a class="t" href="#/takim/${f.away.id}">${arma(f.away, 'b')}<span class="ad">${esc(f.away.n)}</span><span class="alt2">${formHtml(f.form.a)} ${f.rec?.a ? esc(f.rec.a) : ''}</span></a>
+      </div>
+      <div class="cubuk" style="margin-bottom:6px"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>
+      <div class="cubuk-ack" style="margin:0"><span>${esc(f.home.n)} kazanır</span><span>${esc(f.away.n)} kazanır</span></div>
+    </section>
+    ${basladi(f) ? '<p class="kart grup" style="margin-top:12px">Bu maç başladı. Aşağıdaki olasılıklar maç öncesine aittir.</p>' : ''}
+    <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${f.id}/${k}" data-yerinde="1">${n}</a>`).join('')}</div>
+    ${body}`;
+}
 async function pageMatch(id, tab = 'ozet') {
   const d = await load('fikstur'); const f = d.fixtures.find(x => x.id === id);
   if (!f) return `<a class="geri" href="#/">‹ Maçlar</a><p class="soluk">Bu maç artık listede değil (başlamış ya da bitmiş olabilir).</p>`;
-  const pr = probsOf(f), st = statesOf(f);
-  const TABS = [['ozet', 'Özet'], ['mac', 'Maç sonucu'], ['gol', 'Gol'], ['yari', 'Yarılar'], ['kk', 'Korner · Kart'], ['oyuncu', 'Oyuncular']];
+  if (basket(f)) return pageMatchB(f, tab);
+  const pr = probsOf(f), st = statesOf(f), lite = !!f.lite;
+  const TABS = [['ozet', 'Özet'], ['mac', 'Maç sonucu'], ['gol', 'Gol'], ['yari', 'Yarılar'], ['kk', 'Korner · Kart'], ['oyuncu', 'Oyuncular']].filter(([k]) => !lite || (k !== 'kk' && k !== 'oyuncu'));
+  if (!TABS.some(([k]) => k === tab)) tab = 'ozet';
   let body = '';
   if (tab === 'ozet') {
     const od = f.odds;
     body = `<div class="mac-duzen">
-      ${basladi(f) ? `<a class="kart grup genis canli-bant" href="#/canli/${f.id}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>` : ''}
+      ${basladi(f) ? (lite ? '<p class="kart grup genis">Bu maç başladı. Aşağıdaki olasılıklar maç öncesine aittir.</p>' : `<a class="kart grup genis canli-bant" href="#/canli/${f.id}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>`) : ''}
+      ${zayifNot(f)}
       ${f.sur ? hukumHtml(f) : ''}
       <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
       <section class="kart grup"><h3>Analiz</h3><ul class="notlar">${f.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
       <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
-        ${[['Gol', f.m.lh, f.m.la], ['Şut', f.cnt.sh.h, f.cnt.sh.a], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a], ['Korner', f.cnt.cor.h, f.cnt.cor.a], ['Kart', f.cnt.card.h, f.cnt.card.a]].map(([n, a, b]) => `<span class="l">${tr(a, 1)}</span><span class="o">${n}</span><span class="r">${tr(b, 1)}</span>`).join('')}
-        </div></section>
+        ${[['Gol', f.m.lh, f.m.la], ...(f.cnt ? [['Şut', f.cnt.sh.h, f.cnt.sh.a], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a], ['Korner', f.cnt.cor.h, f.cnt.cor.a], ['Kart', f.cnt.card.h, f.cnt.card.a]] : [])].map(([n, a, b]) => `<span class="l">${tr(a, 1)}</span><span class="o">${n}</span><span class="r">${tr(b, 1)}</span>`).join('')}
+        </div>${lite ? '<p class="soluk" style="font-size:13px;margin:10px 0 0">Bu ligde yalnızca skor ve devre skoru verisi var; şut, korner, kart ve oyuncu marketleri hesaplanmıyor.</p>' : ''}</section>
       ${piyasaHtml(f, pr)}
       ${h2hHtml(f)}
-      ${f.smc.length ? `<section class="kart grup genis"><h3>Aynı maç kombineleri <small>Birlikte gerçekleşme olasılığı</small></h3>${f.smc.map(s => { const legs = s.legs.map(l => pickPayload(f, { ...l, p: l.t === 's' ? pr[l.k] : undefined })); return `<div class="komb"><div class="bacak">${s.legs.map(l => `<span>${esc(l.label)}</span>`).join('')}</div><div class="sag"><span class="yuzde ${pcls(s.p)}" style="font-size:18px">${pct(s.p)}</span><small>adil oran ${oran(s.p)}</small></div>${multiBtn(legs, 'Ekle', 'ekle')}</div>`; }).join('')}</section>` : ''}
-      <section class="kart grup genis"><h3>Eksikler <small>Kaynak: Transfermarkt</small></h3><div class="eksikler">${eksikHtml(f.home, f.abs.h)}${eksikHtml(f.away, f.abs.a)}</div></section>
+      ${(f.smc || []).length ? `<section class="kart grup genis"><h3>Aynı maç kombineleri <small>Birlikte gerçekleşme olasılığı</small></h3>${f.smc.map(s => { const legs = s.legs.map(l => pickPayload(f, { ...l, p: l.t === 's' ? pr[l.k] : undefined })); return `<div class="komb"><div class="bacak">${s.legs.map(l => `<span>${esc(l.label)}</span>`).join('')}</div><div class="sag"><span class="yuzde ${pcls(s.p)}" style="font-size:18px">${pct(s.p)}</span><small>adil oran ${oran(s.p)}</small></div>${multiBtn(legs, 'Ekle', 'ekle')}</div>`; }).join('')}</section>` : ''}
+      ${lite || !LIG[f.lg]?.absAt ? '' : `<section class="kart grup genis"><h3>Eksikler <small>Kaynak: Transfermarkt</small></h3><div class="eksikler">${eksikHtml(f.home, f.abs.h)}${eksikHtml(f.away, f.abs.a)}</div></section>`}
     </div>`;
   } else if (tab === 'kk') {
     const cm = f.cnt.cor.h + f.cnt.cor.a, km = f.cnt.card.h + f.cnt.card.a;
@@ -261,7 +351,7 @@ let canliVeri = null, canliT = null, canliAt = 0;
 const ESPN = ['site.web.api.espn.com', 'site.api.espn.com']; let espnI = 0;
 async function canliCek() {
   const gunler = [...new Set([gunStr('America/New_York'), gunStr(TZ)])];
-  const is = Object.keys(LG).flatMap(id => gunler.map(g => [id, g]));
+  const is = CANLI_LG.flatMap(id => gunler.map(g => [id, g]));
   // bazı reklam engelleyiciler site.api adresini keser; aynı veriyi veren ikinci adres yedek olarak denenir
   const al = async (id, g) => { let son; for (const i of [espnI, 1 - espnI]) { try { const r = await fetch(`https://${ESPN[i]}/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${g}`); if (r.ok) { espnI = i; return await r.json(); } son = r.status; } catch (e) { son = e; } } throw son; };
   const rs = await Promise.allSettled(is.map(([id, g]) => al(id, g)));
@@ -334,14 +424,35 @@ async function pageCoupons() {
       <div class="bacaklar">${c.legs.map(l => `<div class="bc"><span class="s">${esc(l.label)}</span></div>`).join('')}</div>${multiBtn(c.legs.map(l => pickPayload(f, { ...l, p: l.t === 's' ? probsOf(f)[l.k] : undefined })))}</article>`; }).join('')}</div></section>` : ''}`;
 }
 
-async function pageLeague(id) {
-  const [meta, lg] = await Promise.all([load('meta'), load('lig/' + id)]);
+async function pageLeagues() {
+  const meta = await load('meta');
+  const kart = l => `<a class="kart lig-kart" href="#/lig/${l.id}"><span class="ulke">${esc(l.country || '')}</span><b>${esc(l.name)}</b><span class="soluk">${l.teams?.length || 0} takım · ${l.fixtures ? l.fixtures + ' maç tahmini' : 'yakında maç yok'}${l.ok === false ? ' · model zayıf' : ''}</span></a>`;
+  const bol = (ad, acik, list) => list.length ? `<section class="bolum"><h2 class="lig-bas">${ad}</h2><p class="soluk lig-acik">${acik}</p><div class="lig-izgara">${list.map(kart).join('')}</div></section>` : '';
+  const L = meta.leagues;
   return `<h1>Ligler ve kupalar</h1>
-    <div class="cipler" style="margin-top:14px">${meta.leagues.map(l => `<a class="cip${l.id === id ? ' aktif' : ''}" href="#/lig/${l.id}">${esc(l.name)}</a>`).join('')}</div>
-    <section class="kart grup"><h3>${esc(lg.name)} <small>Maç başı gol: ev ${tr(lg.avg.h)} · deplasman ${tr(lg.avg.a)} · korner ${tr(lg.avg.cor, 1)} · kart ${tr(lg.avg.cards, 1)}</small></h3>
-    <div class="tablo-sar"><table><thead><tr><th>#</th><th class="sabit">Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>A:Y</th><th>P</th><th>Form</th><th title="Son 20 maç, maç başı">Gol</th><th title="Son 20 maç, maç başı">Yediği</th><th>2,5 Ü</th><th>KG</th><th>İY 0,5 Ü</th><th>Korner</th><th>Kart</th><th title="Model hücum gücü (1 = ortalama)">Hücum</th><th title="Model savunma katsayısı (düşük = iyi)">Savunma</th></tr></thead>
-    <tbody>${lg.table.map(t => `<tr data-git="#/takim/${t.id}"><td>${t.rank}</td><td class="sabit"><a class="tk" href="#/takim/${t.id}">${arma({ logo: t.logo, n: t.n }, 'k')}<span class="ad">${esc(t.n)}</span></a></td><td>${t.p}</td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.gf}:${t.ga}</td><td><b>${t.pts}</b></td><td>${formHtml(t.form)}</td><td>${tr(t.gfA)}</td><td>${tr(t.gaA)}</td><td>${pct(t.o25)}</td><td>${pct(t.btts)}</td><td>${pct(t.h05)}</td><td>${tr(t.cor, 1)}</td><td>${tr(t.cards, 1)}</td><td>${tr(t.att)}</td><td>${tr(t.def)}</td></tr>`).join('')}</tbody></table></div></section>
-    <p class="soluk" style="font-size:13px">${lg.euro ? 'Sıralama lig aşamasına göredir. Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 maçına (kendi ligi + Avrupa) göredir; hücum ve savunma katsayıları bütün Avrupa takımlarının ortak modelinden gelir.' : 'Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 lig maçına göredir.'} Takım adına dokununca maç maç döküm ve oyuncu istatistikleri açılır.</p>`;
+    ${bol('Futbol', 'Tam veri: şut, korner, kart ve oyuncu istatistikleriyle', L.filter(l => !l.sp && !l.lite))}
+    ${bol('Futbol · yalnız skor', 'Maç sonucu, gol ve ilk yarı marketleri', L.filter(l => !l.sp && l.lite))}
+    ${bol('Basketbol', 'Kazanan, handikap, toplam sayı, ilk yarı', L.filter(l => l.sp === 'b'))}`;
+}
+async function pageLeague(id, grp) {
+  let lg; try { lg = await load('lig/' + id); } catch { return `<a class="geri" href="#/lig">‹ Ligler</a><p class="soluk">Lig bulunamadı.</p>`; }
+  const geri = `<a class="geri" href="#/lig">‹ Ligler ve kupalar</a>`;
+  const takim = t => `<td class="sabit"><a class="tk" href="#/takim/${t.id}">${arma({ logo: t.logo, n: t.n }, 'k')}<span class="ad">${esc(t.n)}</span></a></td>`;
+  if (lg.sp === 'b') {
+    return `${geri}<section class="kart grup"><h3>${esc(lg.name)} <small>Maç başı takım sayısı ${tr(lg.avg.pts, 1)} · ev avantajı ${tr(lg.avg.H, 1)} sayı</small></h3>
+    <div class="tablo-sar"><table><thead><tr><th>#</th><th class="sabit">Takım</th><th>O</th><th>G</th><th>M</th><th title="Maç başı attığı sayı">Attığı</th><th title="Maç başı yediği sayı">Yediği</th><th>Form</th><th title="Hücum gücü: lig ortalamasına göre maç başı sayı">Hücum</th><th title="Savunma gücü: artı değer iyi savunma">Savunma</th><th title="Net güç">Net</th></tr></thead>
+    <tbody>${lg.table.map(t => `<tr data-git="#/takim/${t.id}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.l}</td><td>${tr(t.pf, 1)}</td><td>${tr(t.pa, 1)}</td><td>${formHtml(t.form)}</td><td>${isaretli(t.off)}</td><td>${isaretli(t.def)}</td><td><b>${isaretli(t.net)}</b></td></tr>`).join('')}</tbody></table></div></section>
+    <p class="soluk" style="font-size:13px">${lg.guc ? 'Bu ligde yüzlerce takım olduğu için yalnızca modelin net gücüne göre ilk 100 takım listelenir; sıra resmi sıralama değil, model sırasıdır. ' : 'Sıralama galibiyet yüzdesine göredir. '}Hücum ve savunma, rakiplerin gücüne göre düzeltilmiş maç başı sayı farkıdır (lig ortalaması 0). Takım adına dokununca son maçları açılır.</p>`;
+  }
+  const lite = !!lg.lite, gruplar = lg.grp ? [...new Set(lg.table.map(t => t.grp))].sort((a, b) => a - b) : null;
+  const g = gruplar ? (gruplar.includes(+grp) ? +grp : gruplar[0]) : null, rows = g == null ? lg.table : lg.table.filter(t => t.grp === g);
+  return `${geri}
+    ${gruplar ? `<label class="lig-sec"><span>Grup</span><select id="grupSec" aria-label="Grup seç">${gruplar.map(x => `<option value="#/lig/${id}/${x}"${x === g ? ' selected' : ''}>Grup ${x}</option>`).join('')}</select></label>` : ''}
+    <section class="kart grup"><h3>${esc(lg.name)}${g != null ? ` · Grup ${g}` : ''} <small>Maç başı gol: ev ${tr(lg.avg.h)} · deplasman ${tr(lg.avg.a)}${lite ? '' : ` · korner ${tr(lg.avg.cor, 1)} · kart ${tr(lg.avg.cards, 1)}`}</small></h3>
+    <div class="tablo-sar"><table><thead><tr><th>#</th><th class="sabit">Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>A:Y</th><th>P</th><th>Form</th><th title="Son 20 maç, maç başı">Gol</th><th title="Son 20 maç, maç başı">Yediği</th><th>2,5 Ü</th><th>KG</th><th>İY 0,5 Ü</th>${lite ? '' : '<th>Korner</th><th>Kart</th>'}<th title="Model hücum gücü (1 = ortalama)">Hücum</th><th title="Model savunma katsayısı (düşük = iyi)">Savunma</th></tr></thead>
+    <tbody>${rows.map(t => `<tr data-git="#/takim/${t.id}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.gf}:${t.ga}</td><td><b>${t.pts}</b></td><td>${formHtml(t.form)}</td><td>${tr(t.gfA)}</td><td>${tr(t.gaA)}</td><td>${pct(t.o25)}</td><td>${pct(t.btts)}</td><td>${pct(t.h05)}</td>${lite ? '' : `<td>${tr(t.cor, 1)}</td><td>${tr(t.cards, 1)}</td>`}<td>${tr(t.att)}</td><td>${tr(t.def)}</td></tr>`).join('')}</tbody></table></div></section>
+    ${lg.ok === false ? '<p class="kart grup uyari-kutu"><b>Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; seçimleri hazır kuponlara alınmıyor.</p>' : ''}
+    <p class="soluk" style="font-size:13px">${lg.euro ? 'Sıralama lig aşamasına göredir. Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 maçına (kendi ligi + Avrupa) göredir; hücum ve savunma katsayıları bütün Avrupa takımlarının ortak modelinden gelir.' : lite ? 'Puan durumu elimizdeki bu sezon maçlarından hesaplanır; ceza puanı ve averaj kuralları yansımayabilir. Bu ligde yalnızca skor ve devre skoru verisi var.' : 'Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 lig maçına göredir.'} Takım adına dokununca maç maç döküm${lite ? '' : ' ve oyuncu istatistikleri'} açılır.</p>`;
 }
 
 let oySirala = 'min';
@@ -352,25 +463,42 @@ function oyuncuTablo(t) {
   const list = [...t.players].sort((a, b) => val(b, oySirala) - val(a, oySirala));
   return `<div class="tablo-sar"><table><thead><tr><th class="sabit">Oyuncu</th>${cols.map(([k, n]) => `<th data-sirala="${k}" class="${oySirala === k ? 'sirali' : ''}">${n}</th>`).join('')}<th>Son 5 (dk)</th></tr></thead><tbody>${list.map(p => `<tr><td class="sabit"><b>${esc(p.n)}</b><br><span class="soluk">${{ G: 'Kaleci', D: 'Defans', M: 'Orta saha', F: 'Forvet' }[p.pos]}${p.age ? ' · ' + p.age : ''}</span></td>${cols.map(([k]) => `<td>${k === 'g90' || k === 'sh90' ? tr(val(p, k)) : val(p, k)}</td>`).join('')}<td class="soluk">${p.l5.join(' · ')}</td></tr>`).join('')}</tbody></table></div>`;
 }
+function pageTeamB(t, d) {
+  const a = t.agg, st = t.st;
+  const kutu = (b, s) => `<div class="kutu"><b>${b}</b><span>${s}</span></div>`;
+  return `<a class="geri" href="#/lig/${t.lg}">‹ ${esc(lgAd(t.lg))}</a>
+    <section class="kart takim-bas">${arma(t, 'b')}<div class="bilgi"><h1>${esc(t.n)}</h1><p>${st ? `${st.rank ? st.rank + '. sıra · ' : ''}${st.w} galibiyet ${st.l} mağlubiyet<br>` : ''}Son ${a.n} maç ${formHtml(a.form)}</p></div></section>
+    <section class="bolum"><div class="kutular">
+      ${kutu(`${a.w}-${a.l}`, `Son ${a.n} maç: galibiyet-mağlubiyet`)}${kutu(tr(a.pf, 1), 'Maç başı attığı sayı')}${kutu(tr(a.pa, 1), 'Maç başı yediği sayı')}${kutu(tr(a.pf + a.pa, 1), 'Maçlarında toplam sayı')}
+      ${t.aggH?.n ? kutu(`${t.aggH.w}-${t.aggH.l}`, `İç saha · ${tr(t.aggH.pf, 1)} – ${tr(t.aggH.pa, 1)}`) : ''}${t.aggA?.n ? kutu(`${t.aggA.w}-${t.aggA.l}`, `Deplasman · ${tr(t.aggA.pf, 1)} – ${tr(t.aggA.pa, 1)}`) : ''}
+      ${t.off != null ? kutu(isaretli(t.off), 'Hücum gücü (lig ort. göre sayı)') + kutu(isaretli(t.def), 'Savunma gücü (artı = iyi)') : ''}
+    </div></section>
+    ${t.next?.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${n.id}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
+    <section class="bolum"><div class="bolum-bas"><h2>Son ${t.rows.length} maç</h2><span class="soluk">En yeni üstte</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Rakip</th><th>Tarih</th><th>Skor</th><th></th><th>İlk yarı</th><th>Toplam</th><th>Fark</th></tr></thead>
+      <tbody>${t.rows.map(r => `<tr><td class="sabit"><span class="soluk">${r.ha === 'E' ? 'Ev' : r.ha === 'D' ? 'Dep' : 'Tar'}</span> ${esc(r.on)}</td><td>${fTarih.format(new Date(r.d))}</td><td><b>${r.pf}-${r.pa}</b>${r.ot ? ' <span class="soluk">uz.</span>' : ''}</td><td><span class="sonuc ${r.r}">${r.r}</span></td><td>${r.h1 ? r.h1[0] + '-' + r.h1[1] : '–'}</td><td>${r.pf + r.pa}</td><td>${isaretli(r.pf - r.pa)}</td></tr>`).join('')}</tbody></table></div></div></section>
+    <p class="soluk" style="font-size:13px">Basketbolda oyuncu istatistiği ve sakatlık listesi tutulmuyor; model yalnızca skorlarla çalışır.</p>`;
+}
 async function pageTeam(id) {
   let t; try { t = await load('takim/' + id); } catch { return `<p class="soluk">Takım bulunamadı.</p>`; }
   const a = t.agg, d = await load('fikstur');
-  const out = t.abs.filter(x => x.k !== 'sınırda'), risk = t.abs.filter(x => x.k === 'sınırda');
+  if (t.sp === 'b') return pageTeamB(t, d);
+  const lite = !!t.lite, abs = t.abs || [];
+  const out = abs.filter(x => x.k !== 'sınırda'), risk = abs.filter(x => x.k === 'sınırda');
   const mac = t.euro ? 'maç' : 'lig maçı', eu = t.stEu, geri = LG[t.lg] ? t.lg : eu?.lg;
   const sira = (s, ad) => s ? `${ad ? esc(ad) + ' ' : ''}${s.rank}. sıra · ${s.pts} puan · ${s.w}G ${s.d}B ${s.l}M` : '';
   return `${geri ? `<a class="geri" href="#/lig/${geri}">‹ ${esc(lgAd(geri))}</a>` : ''}
     <section class="kart takim-bas">${arma(t, 'b')}<div class="bilgi"><h1>${esc(t.n)}</h1><p>${[t.st && eu?.lg !== t.lg ? sira(t.st, eu ? lgAd(t.lg) : '') : '', eu ? sira(eu, lgAd(eu.lg)) : ''].filter(Boolean).join('<br>')}${t.st || eu ? '<br>' : ''}Son ${a.n} ${mac} ${formHtml(a.form)}</p></div></section>
     <section class="bolum"><div class="kutular">
-      ${[[`${a.w}-${a.d}-${a.l}`, 'Galibiyet-beraberlik-mağlubiyet'], [tr(a.gf), 'Maç başı attığı gol'], [tr(a.ga), 'Maç başı yediği gol'], [pct(a.o25), '2,5 üst biten maç'], [pct(a.btts), 'Karşılıklı gol'], [pct(a.h05), 'İlk yarıda gol olan maç'], [`${tr(a.hf)} / ${tr(a.s2f)}`, 'Attığı gol: 1. / 2. yarı'], [`${tr(a.hg)} / ${tr(a.s2g)}`, 'Yediği gol: 1. / 2. yarı'], [`${tr(a.sh, 1)} / ${tr(a.sot, 1)}`, 'Şut / isabetli şut'], [`${tr(a.cor, 1)} – ${tr(a.ocor, 1)}`, 'Korner: kullandığı – rakip'], [tr(a.cards, 1), 'Maç başı kart'], [pct(a.cs), 'Gol yemediği maç']].map(([b, s]) => `<div class="kutu"><b>${b}</b><span>${s}</span></div>`).join('')}
+      ${[[`${a.w}-${a.d}-${a.l}`, 'Galibiyet-beraberlik-mağlubiyet'], [tr(a.gf), 'Maç başı attığı gol'], [tr(a.ga), 'Maç başı yediği gol'], [pct(a.o25), '2,5 üst biten maç'], [pct(a.btts), 'Karşılıklı gol'], [pct(a.h05), 'İlk yarıda gol olan maç'], [`${tr(a.hf)} / ${tr(a.s2f)}`, 'Attığı gol: 1. / 2. yarı'], [`${tr(a.hg)} / ${tr(a.s2g)}`, 'Yediği gol: 1. / 2. yarı'], ...(lite ? [[pct(a.o15), '1,5 üst biten maç'], [pct(a.fts), 'Gol atamadığı maç']] : [[`${tr(a.sh, 1)} / ${tr(a.sot, 1)}`, 'Şut / isabetli şut'], [`${tr(a.cor, 1)} – ${tr(a.ocor, 1)}`, 'Korner: kullandığı – rakip'], [tr(a.cards, 1), 'Maç başı kart']]), [pct(a.cs), 'Gol yemediği maç']].map(([b, s]) => `<div class="kutu"><b>${b}</b><span>${s}</span></div>`).join('')}
     </div></section>
     ${t.next.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${n.id}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
-    <section class="bolum"><div class="bolum-bas"><h2>Sakat ve cezalılar</h2><span class="soluk">Transfermarkt</span></div><div class="kart grup"><div class="eksik-liste">
+    ${lite || !LIG[t.lg]?.absAt && !abs.length ? '' : `<section class="bolum"><div class="bolum-bas"><h2>Sakat ve cezalılar</h2><span class="soluk">Transfermarkt</span></div><div class="kart grup"><div class="eksik-liste">
       ${out.length ? out.map(x => `<div class="eksik"><span class="etiket kirmizi">${x.k === 'sakat' ? 'Sakat' : 'Cezalı'}</span><span><span class="n">${esc(x.n)}</span> <span class="a">${esc(x.pos || '')} · ${esc(x.why)}${x.until ? ' · dönüş: ' + esc(x.until) : ''}${x.c ? ' · yalnızca ' + esc(lgAd(x.c)) : ''}</span></span></div>`).join('') : '<span class="soluk">Bildirilen eksik yok.</span>'}
-      ${risk.length ? `<div class="eksik"><span class="etiket altin">Kart sınırı</span><span class="a">${risk.map(x => esc(x.n)).join(', ')}</span></div>` : ''}</div></div></section>
-    <section class="bolum"><div class="bolum-bas"><h2>Son ${t.rows.length} ${mac}</h2><span class="soluk">${t.euro ? 'Lig + Avrupa · en' : 'En'} yeni üstte</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Rakip</th><th>Tarih</th><th>Skor</th><th>İY</th><th></th><th title="Şut (isabetli)">Şut</th><th title="Rakibin şutu (isabetli)">R. şut</th><th>Korner</th><th>Kart</th><th>Top %</th><th class="sol">Goller</th></tr></thead>
-      <tbody>${t.rows.map(r => `<tr><td class="sabit">${t.euro ? `<span class="tur${r.c?.startsWith('uefa') ? ' av' : ''}" title="${esc(lgAd(r.c))}">${KISA[r.c] || 'Lig'}</span> ` : ''}<span class="soluk">${r.ha === 'E' ? 'Ev' : 'Dep'}</span> ${esc(r.on)}</td><td>${fTarih.format(new Date(r.d))}</td><td><b>${r.gf}-${r.ga}</b></td><td>${r.hf ?? '–'}-${r.hg ?? '–'}</td><td><span class="sonuc ${r.r}">${r.r}</span></td><td>${r.sh ?? '–'} (${r.sot ?? '–'})</td><td>${r.osh ?? '–'} (${r.osot ?? '–'})</td><td>${r.cor ?? '–'}-${r.ocor ?? '–'}</td><td>${r.yc == null ? '–' : r.yc + (r.rc || 0)}-${r.oyc == null ? '–' : r.oyc + (r.orc || 0)}</td><td>${r.pos == null ? '–' : Math.round(r.pos)}</td><td class="sol soluk">${esc(r.sc)}</td></tr>`).join('')}</tbody></table></div></div>
+      ${risk.length ? `<div class="eksik"><span class="etiket altin">Kart sınırı</span><span class="a">${risk.map(x => esc(x.n)).join(', ')}</span></div>` : ''}</div></div></section>`}
+    <section class="bolum"><div class="bolum-bas"><h2>Son ${t.rows.length} ${mac}</h2><span class="soluk">${t.euro ? 'Lig + Avrupa · en' : 'En'} yeni üstte</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Rakip</th><th>Tarih</th><th>Skor</th><th>İY</th><th></th>${lite ? '' : '<th title="Şut (isabetli)">Şut</th><th title="Rakibin şutu (isabetli)">R. şut</th><th>Korner</th><th>Kart</th><th>Top %</th><th class="sol">Goller</th>'}</tr></thead>
+      <tbody>${t.rows.map(r => `<tr><td class="sabit">${t.euro ? `<span class="tur${r.c?.startsWith('uefa') ? ' av' : ''}" title="${esc(lgAd(r.c))}">${KISA[r.c] || 'Lig'}</span> ` : ''}<span class="soluk">${r.ha === 'E' ? 'Ev' : 'Dep'}</span> ${esc(r.on)}</td><td>${fTarih.format(new Date(r.d))}</td><td><b>${r.gf}-${r.ga}</b></td><td>${r.hf ?? '–'}-${r.hg ?? '–'}</td><td><span class="sonuc ${r.r}">${r.r}</span></td>${lite ? '' : `<td>${r.sh ?? '–'} (${r.sot ?? '–'})</td><td>${r.osh ?? '–'} (${r.osot ?? '–'})</td><td>${r.cor ?? '–'}-${r.ocor ?? '–'}</td><td>${r.yc == null ? '–' : r.yc + (r.rc || 0)}-${r.oyc == null ? '–' : r.oyc + (r.orc || 0)}</td><td>${r.pos == null ? '–' : Math.round(r.pos)}</td><td class="sol soluk">${esc(r.sc)}</td>`}</tr>`).join('')}</tbody></table></div></div>
       ${t.rows.length < 20 ? `<p class="soluk" style="font-size:13px">${t.euro ? `Bu takımın elimizde yalnızca ${t.rows.length} maçı var.` : `Bu takım ligde yeni olduğu için yalnızca ${t.rows.length} lig maçı var.`}</p>` : ''}</section>
-    <section class="bolum"><div class="bolum-bas"><h2>Oyuncu istatistikleri</h2><span class="soluk">Son ${t.rows.length} ${mac} · başlığa dokun, sırala</span></div><div class="kart grup" id="oyTablo">${oyuncuTablo(t)}</div></section>`;
+    ${lite || !(t.players || []).length ? '<p class="soluk" style="font-size:13px">Bu ligde oyuncu istatistiği ve sakatlık listesi yok; yalnızca skor ve devre skoru tutuluyor.</p>' : `<section class="bolum"><div class="bolum-bas"><h2>Oyuncu istatistikleri</h2><span class="soluk">Son ${t.rows.length} ${mac} · başlığa dokun, sırala</span></div><div class="kart grup" id="oyTablo">${oyuncuTablo(t)}</div></section>`}`;
 }
 
 async function pageKarne() {
@@ -387,7 +515,12 @@ async function pageKarne() {
       ${k.bins.filter(b => b.n >= 20).map(b => `<div class="kb"><span>%${b.lo}–${b.lo + 10}</span><div class="iz"><i style="width:${Math.round(b.hit * 100)}%"></i><u style="left:${Math.round(b.pred * 100)}%"></u></div><span class="sag2">${pct(b.hit)} · ${b.n.toLocaleString('tr-TR')}</span></div>`).join('')}
       </div><p class="soluk" style="font-size:13px;margin:12px 0 0">Model bir seçime verdiği olasılık aralığına göre gruplandı. Yeşil çubuk gerçekte tutma oranı, altın çizgi modelin söylediği ortalama olasılık. İkisi üst üsteyse yüzdeler güvenilir demektir.</p></div></section>
     <section class="bolum"><div class="bolum-bas"><h2>Market bazında isabet</h2><span class="soluk">Modelin olası gördüğü taraf</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Market</th><th>Maç</th><th>İsabet</th></tr></thead><tbody>${k.markets.map(m => `<tr><td class="sabit">${esc(m.name)}</td><td>${m.n.toLocaleString('tr-TR')}</td><td><b class="${pcls(m.hit)}">${pct(m.hit)}</b></td></tr>`).join('')}</tbody></table></div></div></section>
-    <section class="bolum"><div class="bolum-bas"><h2>Lig bazında</h2></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Lig</th><th>Maç</th><th>MS isabeti</th><th>Log kayıp</th><th>Taban</th></tr></thead><tbody>${Object.values(k.leagues).map(l => `<tr><td class="sabit">${esc(l.name)}</td><td>${l.n}</td><td><b>${pct(l.acc)}</b></td><td>${tr(l.ll, 3)}</td><td>${tr(l.llBase, 3)}</td></tr>`).join('')}</tbody></table></div></div></section>
+    <section class="bolum"><div class="bolum-bas"><h2>Lig bazında</h2></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Lig</th><th>Maç</th><th>MS isabeti</th><th>Log kayıp</th><th>Taban</th><th>Kupon</th></tr></thead><tbody>${Object.values(k.leagues).map(l => `<tr><td class="sabit">${esc(l.name)}</td><td>${l.n}</td><td><b>${pct(l.acc)}</b></td><td>${tr(l.ll, 3)}</td><td>${tr(l.llBase, 3)}</td><td>${l.ok === false ? '<span class="y-dus">girmez</span>' : 'girer'}</td></tr>`).join('')}</tbody></table></div><p class="soluk" style="font-size:13px;margin:12px 0 0">Log kaybı tabandan düşük olmayan ya da 40'tan az maçla sınanan ligde model işe yaramıyor demektir; o ligin seçimleri hazır kuponlara ve “en güvenilir seçimler” listesine alınmaz.</p></div></section>
+    ${k.basket ? `<section class="bolum"><div class="bolum-bas"><h2>Basketbol karnesi</h2><span class="soluk">${k.basket.leagues.reduce((a, l) => a + l.n, 0).toLocaleString('tr-TR')} maç</span></div><div class="kart grup">
+      <div class="tablo-sar"><table><thead><tr><th class="sabit">Lig</th><th>Maç</th><th>Kazanan isabeti</th><th>Log kayıp</th><th>Taban</th><th title="Sayı farkı tahmininin ortalama hatası">Fark hatası</th><th title="Toplam sayı tahmininin ortalama hatası">Toplam hatası</th><th title="Handikap seçimleri: model dedi / tuttu">Handikap</th><th title="Toplam sayı seçimleri: model dedi / tuttu">Alt/üst</th><th>Kupon</th></tr></thead><tbody>${k.basket.leagues.map(l => `<tr><td class="sabit">${esc(l.name)}</td><td>${l.n}</td><td><b>${pct(l.acc)}</b></td><td>${tr(l.ll, 3)}</td><td>${tr(l.llBase, 3)}</td><td>${tr(l.maeM, 1)}</td><td>${tr(l.maeT, 1)}</td><td>${pct(l.hnd.exp)} / <b>${pct(l.hnd.hit)}</b></td><td>${pct(l.tot.exp)} / <b>${pct(l.tot.hit)}</b></td><td>${l.ok ? 'girer' : '<span class="y-dus">girmez</span>'}</td></tr>`).join('')}</tbody></table></div>
+      <h4 class="alt-bas" style="margin-top:18px">Kazanan yüzdeleri tutuyor mu?</h4>
+      <div class="kalib">${k.basket.bins.filter(b => b.n >= 20).map(b => `<div class="kb"><span>%${b.lo}–${b.lo + 10}</span><div class="iz"><i style="width:${Math.round(b.hit * 100)}%"></i><u style="left:${Math.round(b.pred * 100)}%"></u></div><span class="sag2">${pct(b.hit)} · ${b.n.toLocaleString('tr-TR')}</span></div>`).join('')}</div>
+      <p class="soluk" style="font-size:13px;margin:12px 0 0">Her maç yalnızca kendinden önceki maçlarla tahmin edildi. “Handikap” ve “Alt/üst” sütunlarında ilk sayı modelin o seçimlere verdiği ortalama olasılık, ikincisi gerçekte tutma oranıdır. Fark ve toplam hatası sayı cinsindendir. Arjantin ve Uruguay'da sınanan maç sayısı az; oradaki yüzdeler kaba bir göstergedir.</p></div></section>` : ''}
     ${k.surpriz ? `<section class="bolum"><div class="bolum-bas"><h2>Sürpriz karnesi</h2><span class="soluk">Favorisi belli ${k.surpriz.n.toLocaleString('tr-TR')} maç</span></div><div class="kart grup">
       <div class="tablo-sar"><table><thead><tr><th class="sabit">Alarm</th><th>Maç</th><th>Model dedi</th><th>Sürpriz oldu</th><th>Favori kazanamadı</th></tr></thead><tbody>${k.surpriz.levels.map(l => `<tr><td class="sabit">${esc(l.k)}</td><td>${l.n}</td><td>${pct(l.exp)}</td><td><b>${pct(l.hit)}</b></td><td>${pct(l.fail)}</td></tr>`).join('')}</tbody></table></div>
       <p class="soluk" style="font-size:13px;margin:12px 0 0">“Sürpriz oldu”: favori olmayan taraf kazandı. Alarm düzeyi, modelin o tarafa verdiği kazanma olasılığıdır (yüksek: %25 ve üstü).</p>
@@ -398,7 +531,7 @@ async function pageKarne() {
     ${k.canli ? `<section class="bolum"><div class="bolum-bas"><h2>Canlı öneri karnesi</h2><span class="soluk">30., 60. ve 75. dakikalar</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Güven</th><th>Öneri</th><th>Model dedi</th><th>Tuttu</th></tr></thead><tbody>${k.canli.tiers.map(t => `<tr><td class="sabit">${esc(t.k)}</td><td>${t.n.toLocaleString('tr-TR')}</td><td>${pct(t.exp)}</td><td><b>${pct(t.hit)}</b></td></tr>`).join('')}</tbody></table></div>
       <p class="soluk" style="font-size:13px;margin:12px 0 0">Geçmiş maçlar 30., 60. ve 75. dakikadaki skor ve kırmızı kartlarla yeniden oynatıldı; maç içi modelin gol ve sonuç önerileri gerçek sonuçla karşılaştırıldı. Canlı şut verisi ve korner/kart önerileri bu sınamaya dahil değil.</p></div></section>` : ''}
     <section class="bolum"><div class="bolum-bas"><h2>Canlı tahmin geçmişi</h2><span class="soluk">Site açıldıktan sonraki seçimler</span></div><div class="kart grup">
-      ${g.n ? `<p style="margin:0 0 10px"><b>${g.won} / ${g.picks}</b> seçim tuttu <span class="soluk">(modelin beklediği: ${tr(g.expected, 1)})</span></p>${g.list.map(h => `<div class="gecmis-satir"><span><b>${esc(h.h)} ${esc(h.score)} ${esc(h.a)}</b> <span class="soluk">İY ${esc(h.ht)} · ${fTarih.format(new Date(h.date))}</span></span><span class="soluk">${esc(lgAd(h.lg))}</span><div class="p">${h.picks.map(p => `<span class="etiket ${p.won == null ? '' : p.won ? 'yesil' : 'kirmizi'}">${p.won == null ? '–' : p.won ? '✓' : '✗'} ${esc(p.label)} ${pct(p.p)}</span>`).join('')}</div></div>`).join('')}` : `<p class="soluk" style="margin:0">Henüz sonuçlanan tahmin yok. Maçlar oynandıkça “Başkanın seçimleri” burada tuttu / tutmadı diye işaretlenir.</p>`}
+      ${g.n ? `<p style="margin:0 0 10px"><b>${g.won} / ${g.picks}</b> seçim tuttu <span class="soluk">(modelin beklediği: ${tr(g.expected, 1)})</span></p>${g.list.map(h => `<div class="gecmis-satir"><span><b>${esc(h.h)} ${esc(h.score)} ${esc(h.a)}</b> <span class="soluk">${h.ht ? 'İY ' + esc(h.ht) + ' · ' : ''}${fTarih.format(new Date(h.date))}</span></span><span class="soluk">${esc(lgAd(h.lg))}</span><div class="p">${h.picks.map(p => `<span class="etiket ${p.won == null ? '' : p.won ? 'yesil' : 'kirmizi'}">${p.won == null ? '–' : p.won ? '✓' : '✗'} ${esc(p.label)} ${pct(p.p)}</span>`).join('')}</div></div>`).join('')}` : `<p class="soluk" style="margin:0">Henüz sonuçlanan tahmin yok. Maçlar oynandıkça “Başkanın seçimleri” burada tuttu / tutmadı diye işaretlenir.</p>`}
     </div></section>`;
 }
 
@@ -408,11 +541,24 @@ async function pageMethod() {
     <section class="bolum"><div class="kart grup aciklama">
       <h3>Veri</h3>
       <ul><li>Süper Lig, Premier Lig, La Liga ve Serie A'da bu sezonun ve geçen sezonun bütün lig maçları: skor, devre skoru, gol dakikaları, şut, isabetli şut, korner, kart, faul, topla oynama.</li>
+      <li>Serie B ve İspanya Liga F (kadınlar) aynı kapsamda; yalnız sakat–cezalı listesi Liga F için yok.</li>
       <li>Şampiyonlar Ligi, Avrupa Ligi ve Konferans Ligi maçları; ayrıca bu kupalarda oynayan her takımın kendi ligindeki maçları (Almanya, Fransa, Portekiz, Hollanda ve diğerleri).</li>
       <li>Her maçta sahaya çıkan her oyuncunun süresi, golü, asisti, şutu, kartı.</li>
       <li>Güncel kadrolar, puan durumu, fikstür, hakem ataması ve açılış oranları (varsa).</li>
       <li>Sakat, cezalı, kadro dışı ve kart sınırındaki oyuncular.</li></ul>
       <p>Takım sayfalarında son 20 lig maçı gösterilir; ligde yeni olan takımlarda bu sayı daha azdır. Avrupa'da oynayan takımlarda son 20 maç, lig ve Avrupa maçları birlikte sayılır. Şu an ${meta.counts.matches.toLocaleString('tr-TR')} maç ve ${meta.counts.players.toLocaleString('tr-TR')} oyuncu işleniyor; veriler günde birkaç kez yenilenir.</p>
+      <h3>Yalnız skor verisi olan ligler</h3>
+      <ul><li>UEFA Gençlik Ligi, İngiltere Profesyonel Gelişim Ligi, Portekiz Liga Next Gen U23, İspanya Tercera Federación (18 grup), Karadağ 1. CFL, Suudi Arabistan 1. Lig, Lübnan, Uganda, Endonezya ve Jamaika liglerinde yalnızca maç skoru ve devre skoru bulunuyor.</li>
+      <li>Bu liglerde aynı gol modeli çalışır: maç sonucu, alt/üst, karşılıklı gol, ilk yarı, İY/MS ve skor olasılıkları hesaplanır. Korner, kart, şut ve oyuncu marketleri, sakat listesi ve canlı ekran yoktur.</li>
+      <li>Puan durumu elimizdeki maçlardan hesaplanır. Suudi Arabistan'da eklenen lig ikinci kademe olan 1. Lig'dir (Pro Lig değil).</li></ul>
+      <h3>Basketbol</h3>
+      <ul><li>NBA, NCAA Kadınlar, Arjantin LNB ve Uruguay ligi. Veri: maç skorları ve çeyrek skorları.</li>
+      <li>Her takımın hücum ve savunma gücü, rakiplerine göre düzeltilmiş maç başı sayı farkı olarak hesaplanır; yeni maçlar daha ağır sayılır. Sayı farkı ve toplam sayı için beklenti ile belirsizlik geçmiş maçlardan ölçülür.</li>
+      <li>Kazanan, handikap, toplam sayı, takım toplamları ve ilk yarı olasılıkları bu dağılımdan çıkar. Model geçmişte toplam sayıda fazla emin çıktığı için belirsizlik payı geriye dönük teste göre genişletildi.</li>
+      <li>Piyasa handikap ve toplam çizgisi bulunan maçlarda model beklentisi bu çizgiyle harmanlanır (ağırlık: %40 model, %60 piyasa). Piyasa sakatlık ve kadro bilgisini içerir, model içermez.</li>
+      <li>Basketbolda oyuncu marketi, sakatlık listesi ve canlı öneri yok.</li></ul>
+      <h3>Zayıf kalan ligler</h3>
+      <ul><li>Her ligde model geriye dönük sınanır. Tabandan (hep aynı dağılımı söyleyen basit tahmin) iyi sonuç vermeyen ligde seçimler gösterilir ama “model zayıf” uyarısıyla; hazır kuponlara ve en güvenilir seçimlere girmez. Hangi liglerin bu durumda olduğu Karne sayfasında yazar.</li></ul>
       <h3>Model</h3>
       <ul><li>Her takım için hücum ve savunma gücü, rakiplerin gücüne göre düzeltilerek hesaplanır. Yeni maçlar daha ağır sayılır (yarı ömür ${meta.params.halfLife} gün).</li>
       <li>Gol sayısına ek olarak isabetli şut da hesaba katılır; böylece şansla gelen skorların etkisi azalır.</li>
@@ -435,9 +581,11 @@ async function pageMethod() {
       <li>Yanında yazan adil orandan düşük bir canlı oran, modele göre değersizdir.</li></ul>
       <h3>Kuponlar</h3>
       <ul><li>Tek tek adil oranı 1,35'in altında kalan seçimler önerilmez ve kuponlara girmez.</li>
+      <li>Bir kupona aynı ligden birden fazla seçim ancak başka ligde uygun seçim kalmadığında girer. Gece Kuponu Türkiye saatiyle 00:00–08:00 arasında başlayan maçlardan, Basketbol Kuponu yalnız basketbol maçlarından derlenir.</li>
       <li>Kasa Kuponu en güvenilir iki seçimden, riskli kuponlar %22–42 olasılıklı yüksek oranlı seçimlerden oluşur. Her kuponun tutma ihtimali yanında yazar.</li></ul>
       <h3>Sınırlar</h3>
-      <ul><li>Model yalnızca sayılara bakar: teknik direktör değişikliği, rotasyon, motivasyon, hava gibi etkenleri bilmez.</li>
+      <ul><li>Küçük liglerde ve alt yaş liglerinde kadrolar haftadan haftaya çok değişir; oradaki olasılıklar büyük liglere göre daha az güvenilirdir.</li>
+      <li>Model yalnızca sayılara bakar: teknik direktör değişikliği, rotasyon, motivasyon, hava gibi etkenleri bilmez.</li>
       <li>İlk 11'ler maçtan önce bilinmediği için oyuncu seçimleri tahmini sürelere dayanır.</li>
       <li>Avrupa kupalarında farklı liglerin takımları karşılaşır. Model lig farklarını yalnızca Avrupa maçlarından öğrenebildiği için bu maçlarda belirsizlik lig maçlarına göre daha yüksektir; özellikle büyük favorilerde model piyasadan daha temkinli kalır.</li>
       <li>Bahis sitelerinin oranlarında marj vardır. Burada gösterilen “adil oran” marjsızdır; yüksek olasılık, kazanç garantisi değildir.</li>
@@ -455,7 +603,7 @@ async function route() {
   const nav = p === 'mac' || !p ? 'mac' : p === 'takim' ? 'lig' : p;
   for (const el of document.querySelectorAll('[data-nav]')) el.classList.toggle('aktif', el.dataset.nav === nav);
   try {
-    const html = !p ? await pageHome() : p === 'mac' ? await pageMatch(a, b) : p === 'kuponlar' ? await pageCoupons() : p === 'lig' ? await pageLeague(a || 'tur.1') : p === 'takim' ? await pageTeam(a) : p === 'karne' ? await pageKarne() : p === 'yontem' ? await pageMethod() : p === 'canli' ? await pageLive(a) : await pageHome();
+    const html = !p ? await pageHome() : p === 'mac' ? await pageMatch(a, b) : p === 'kuponlar' ? await pageCoupons() : p === 'lig' ? await (a ? pageLeague(a, b) : pageLeagues()) : p === 'takim' ? await pageTeam(a) : p === 'karne' ? await pageKarne() : p === 'yontem' ? await pageMethod() : p === 'canli' ? await pageLive(a) : await pageHome();
     main.innerHTML = html;
   } catch (e) { console.error(e); main.innerHTML = `<p class="soluk">Veri yüklenemedi. Sayfayı yenilemeyi dene.</p>`; }
   const akt = $('.sekme.aktif'); if (akt) akt.parentElement.scrollLeft = akt.offsetLeft - 16;
@@ -472,7 +620,8 @@ document.addEventListener('click', e => {
     if (all) slip = slip.filter(l => !legs.some(x => x.key === l.key)); else for (const l of legs) if (!inSlip(l.key)) slip.push(l);
     saveSlip(); renderSlip(); syncSel(); toast(all ? 'Kupondan çıkarıldı' : `${legs.length} seçim kupona eklendi`); return;
   }
-  const lg = e.target.closest('[data-lig]'); if (lg) { ligFiltre = lg.dataset.lig; for (const c of document.querySelectorAll('[data-lig]')) c.classList.toggle('aktif', c === lg); load('fikstur').then(d => { $('#macListe').innerHTML = fixtureList(d.fixtures); }); return; }
+  const kt = e.target.closest('[data-kat]'); if (kt) { katFiltre = kt.dataset.kat; ligFiltre = 'hepsi'; macLimit = 30; load('fikstur').then(d => macYenile(d, true)); return; }
+  if (e.target.closest('#dahaFazla')) { macLimit += 30; load('fikstur').then(d => macYenile(d)); return; }
   const th = e.target.closest('[data-sirala]'); if (th) { oySirala = th.dataset.sirala; const id = location.hash.split('/')[2]; load('takim/' + id).then(t => { $('#oyTablo').innerHTML = oyuncuTablo(t); }); return; }
   const row = e.target.closest('tr[data-git]'); if (row && !e.target.closest('a')) { location.hash = row.dataset.git; return; }
   const sil = e.target.closest('[data-sil]'); if (sil) { slip.splice(+sil.dataset.sil, 1); saveSlip(); renderSlip(); syncSel(); return; }
@@ -488,6 +637,11 @@ document.addEventListener('click', e => {
   }
 });
 
-load('meta').then(m => { $('#guncelleme').textContent = 'Son güncelleme: ' + fKisa.format(new Date(m.updatedAt)); }).catch(() => {});
-renderSlip();
-route();
+document.addEventListener('change', e => { if (e.target.id === 'ligSec') { ligFiltre = e.target.value; macLimit = 30; load('fikstur').then(d => macYenile(d)); } else if (e.target.id === 'grupSec') location.hash = e.target.value; });
+
+// lig adları ve türleri meta'dan gelir; ilk çizimden önce yüklenir
+load('meta').then(m => {
+  for (const l of m.leagues) { LG[l.id] = l.name; KISA[l.id] ??= l.short; LIG[l.id] = l; }
+  CANLI_LG = m.leagues.filter(l => !l.lite && !l.sp).map(l => l.id);
+  $('#guncelleme').textContent = 'Son güncelleme: ' + fKisa.format(new Date(m.updatedAt));
+}).catch(() => {}).finally(() => { renderSlip(); route(); });

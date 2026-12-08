@@ -4,7 +4,34 @@ export const LEAGUES = [
   { id: 'eng.1', name: 'Premier Lig', country: 'İngiltere', short: 'EN', tmSlug: 'premier-league', tmCode: 'GB1' },
   { id: 'esp.1', name: 'La Liga', country: 'İspanya', short: 'ES', tmSlug: 'laliga', tmCode: 'ES1' },
   { id: 'ita.1', name: 'Serie A', country: 'İtalya', short: 'IT', tmSlug: 'serie-a', tmCode: 'IT1' },
+  { id: 'ita.2', name: 'Serie B', country: 'İtalya', short: 'IT2', tmSlug: 'serie-b', tmCode: 'IT2' },
+  { id: 'esp.w.1', name: 'İspanya Liga F (Kadınlar)', country: 'İspanya', short: 'ESK' },
 ];
+
+// Yalnızca skor ve devre skoru bulunan futbol ligleri (kaynak: Flashscore sonuç sayfaları).
+// Bu liglerde korner, kart, şut ve oyuncu verisi yoktur; model yalnızca gol marketlerini hesaplar.
+const tercera = Array.from({ length: 18 }, (_, i) => `football/spain/tercera-rfef-group-${i + 1}`);
+export const SKOR = [
+  { id: 'genc.uefa', name: 'UEFA Gençlik Ligi', country: 'Avrupa', short: 'GNÇ', fs: ['football/europe/uefa-youth-league'] },
+  { id: 'eng.pdl', name: 'İngiltere Profesyonel Gelişim Ligi', country: 'İngiltere', short: 'PDL', fs: ['football/england/professional-development-league'] },
+  { id: 'por.u23', name: 'Portekiz Liga Next Gen U23', country: 'Portekiz', short: 'U23', fs: ['football/portugal/liga-revelacao-u23'] },
+  { id: 'esp.5', name: 'İspanya Tercera Federación', country: 'İspanya', short: '3F', fs: tercera, prev: false, grp: true },
+  { id: 'mne.1', name: 'Karadağ 1. CFL', country: 'Karadağ', short: 'KRD', fs: ['football/montenegro/prva-crnogorska-liga'] },
+  { id: 'ksa.2', name: 'Suudi Arabistan 1. Lig', country: 'Suudi Arabistan', short: 'SUU', fs: ['football/saudi-arabia/division-1'] },
+  { id: 'lbn.1', name: 'Lübnan Premier Lig', country: 'Lübnan', short: 'LÜB', fs: ['football/lebanon/premier-league'] },
+  { id: 'uga.1', name: 'Uganda Premier Lig', country: 'Uganda', short: 'UGA', fs: ['football/uganda/premier-league'] },
+  { id: 'idn.1', name: 'Endonezya Süper Lig', country: 'Endonezya', short: 'END', fs: ['football/indonesia/super-league'] },
+  { id: 'jam.1', name: 'Jamaika Premier Lig', country: 'Jamaika', short: 'JAM', fs: ['football/jamaica/premier-league'] },
+].map(l => ({ ...l, lite: true }));
+
+// Basketbol: skor ve çeyrek skorları. NBA ve NCAA ESPN'den, diğerleri Flashscore'dan.
+export const BASKET = [
+  { id: 'nba', name: 'NBA', country: 'ABD', short: 'NBA', espn: 'nba', start: '10-15', P: { prior: 7 } },
+  { id: 'ncaaw', name: 'NCAA Kadınlar', country: 'ABD', short: 'NCAA', espn: 'womens-college-basketball', groups: 50, start: '11-01', minPrior: 300, P: { prior: 1.5, H: 5.5 } }, // ev avantajı sabit: güçlü takımlar zayıfları evinde ağırladığı için veriden ölçülemiyor
+  { id: 'arg.lnb', name: 'Arjantin LNB', country: 'Arjantin', short: 'ARJ', fs: ['basketball/argentina/liga-a'], P: { prevW: 0.6 } },
+  { id: 'uru.lub', name: 'Uruguay Basketbol Ligi', country: 'Uruguay', short: 'URU', fs: ['basketball/uruguay/liga-uruguaya'], P: { prevW: 0.6, halfLife: 120 } },
+].map(l => ({ ...l, sp: 'b' }));
+export const BASKET_DAYS = 3;      // basketbolda kaç gün ilerideki maçlar tahminlenir
 
 // ESPN adları Türkçe karakter içermiyor; Süper Lig için düzeltme tablosu.
 export const TR_NAMES = {

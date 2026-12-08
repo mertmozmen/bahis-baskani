@@ -39,6 +39,9 @@ jobs:
       - name: Veriyi çek
         run: node scripts/fetch.mjs || echo "::warning::Bazı ligler güncellenemedi; eldeki veriyle devam ediliyor."
 
+      - name: Küçük ligleri ve basketbolu çek
+        run: node scripts/fetch-ek.mjs || echo "::warning::Bazı küçük ligler ya da basketbol güncellenemedi; eldeki veriyle devam ediliyor."
+
       - name: Tahminleri ve site verisini üret
         run: node scripts/build.mjs
 

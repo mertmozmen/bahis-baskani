@@ -332,3 +332,21 @@ tbody tr[data-git] { cursor: pointer; } tbody tr[data-git]:hover td { background
 .isaretler span { min-width: 0; }
 .isaretler b { flex: none; font-weight: 600; color: var(--soluk, #9aa3b5); }
 .isaretler i { font-style: normal; }
+
+/* ---- çok lig + basketbol ---- */
+.mk-ust .etiket.lig { display: block; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.cip small { font-size: 11.5px; font-weight: 600; opacity: .65; }
+.sc.pasif { color: var(--soluk); cursor: default; }
+.lig-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 13px; color: var(--soluk); }
+.lig-sec select { flex: 1; min-width: 0; max-width: 420px; min-height: 44px; padding: 0 38px 0 14px; border-radius: 11px; border: 1px solid var(--cizgi2); background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239aa6bd' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center / 12px 8px; color: var(--yazi); font: 500 15px/1.2 var(--govde); appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.lig-sec select:focus-visible { outline: 2px solid var(--altin); outline-offset: 2px; }
+.lig-izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.lig-kart { display: flex; flex-direction: column; gap: 3px; min-height: 76px; padding: 13px 15px; justify-content: center; }
+.lig-kart .ulke { font: 600 11px/1.4 var(--govde); letter-spacing: .06em; text-transform: uppercase; color: var(--altin); }
+.lig-kart b { font: 700 16px/1.25 var(--baslik); }
+.lig-kart .soluk { font-size: 12.5px; }
+.lig-kart:hover { border-color: var(--altin); }
+.uyari-kutu { margin: 0; font-size: 14px; line-height: 1.5; border-color: rgba(233, 185, 73, .45); }
+.uyari-kutu b { color: var(--altin); }
+.lig-bas { margin: 0; font: 700 19px/1.2 var(--baslik); }
+.lig-acik { margin: 4px 0 12px; font-size: 13.5px; }

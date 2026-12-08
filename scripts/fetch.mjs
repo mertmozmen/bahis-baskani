@@ -162,6 +162,7 @@ function parseTM(html, kind) {
   return out;
 }
 async function fetchAbsences(lg) {
+  if (!lg.tmSlug) return null;
   const base = `https://www.transfermarkt.com.tr/${lg.tmSlug}`;
   const all = [];
   for (const [seg, kind] of [['verletztespieler', 'sakat'], ['sperrenausfaelle', 'cezalı']]) {

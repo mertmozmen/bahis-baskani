@@ -3,7 +3,8 @@ import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEAGUES, EURO, LAST_N } from './config.mjs';
+import { LEAGUES, EURO, SKOR, LAST_N } from './config.mjs';
+import { buildBasket } from './build-basket.mjs';
 import { PARAMS, fitLeague, predictGoals, buildStates, allProbs, jointProb, rate, countOver, poisAtLeast, sel, labelOf, COR_LINES, CARD_LINES } from '../site/js/model.js';
 import { backtestLeague, score, loadLeague } from './backtest.mjs';
 import { oneriler } from '../site/js/canli.js';
@@ -109,7 +110,7 @@ const takimNot = (NOTLAR.takim || []).filter(gecerli);
 const sched = new Map(), stand = new Map(); // takım → maç zamanları (oynanmış + fikstür), kupa/lig → puan durumu
 const schedAdd = (id, t) => { let x = sched.get(id); if (!x) sched.set(id, x = new Set()); x.add(t); };
 async function runComp(lg, c, o) {
-  const events = o.events, evTeam = o.evTeam || o.events;
+  const events = o.events, evTeam = o.evTeam || o.events, lite = !!lg.lite;
   const macSoz = lg.euro ? 'maç' : 'lig maçı';
   const T = new Map(c.teams.map(t => [t.id, t]));
   const fit = o.fit || fitLeague(events, NOW);
@@ -119,7 +120,9 @@ async function runComp(lg, c, o) {
   const bt = o.bt || backtestLeague(events, PARAMS);
   allRows.push(...bt);
   const sc = score(bt, sel);
-  karne.leagues[lg.id] = { name: lg.name, n: sc.n, acc: r3(sc.acc), ll: r3(sc.ll), llBase: r3(sc.llBase), brier: r3(sc.brier) };
+  // model bu ligde taban tahmini (her maça lig ortalaması) geçemiyorsa seçimleri kuponlara alınmaz
+  const weak = sc.n < 40 || sc.ll >= sc.llBase;
+  karne.leagues[lg.id] = { name: lg.name, n: sc.n, acc: r3(sc.acc), ll: r3(sc.ll), llBase: r3(sc.llBase), brier: r3(sc.brier), lite: lite || undefined, ok: !weak };
   // market taban oranları (bu ligde modelin ortalama olasılığı)
   const base = {};
   const btB = o.btBase || bt;
@@ -215,15 +218,15 @@ async function runComp(lg, c, o) {
         const lgAvg = fit.cards.H + fit.cards.A; refF = (act * rm.length + lgAvg * 8) / (lgAvg * (rm.length + 8));
       }
     }
-    const cnt = { cor: { h: r2(cor.h), a: r2(cor.a), phi: r2(fit.phiCor) }, card: { h: r2(card.h * refF), a: r2(card.a * refF), phi: r2(fit.phiCard), refF: r2(refF) }, sh: { h: r2(sh.h), a: r2(sh.a) }, sot: { h: r2(sot.h), a: r2(sot.a) } };
+    const cnt = lite ? null : { cor: { h: r2(cor.h), a: r2(cor.a), phi: r2(fit.phiCor) }, card: { h: r2(card.h * refF), a: r2(card.a * refF), phi: r2(fit.phiCard), refF: r2(refF) }, sh: { h: r2(sh.h), a: r2(sh.a) }, sot: { h: r2(sot.h), a: r2(sot.a) } };
 
     // ---- aday seçimler -------------------------------------------------------
     const cand = [];
     const SKEYS = ['ms1', 'msx', 'ms2', 'cs1x', 'cs12', 'csx2', 'hnd1', 'hnd2', 'ust15', 'ust25', 'ust35', 'alt15', 'alt25', 'alt35', 'alt45', 'kgvar', 'kgyok', 'evust5', 'evust15', 'evust25', 'depust5', 'depust15', 'evalt15', 'depalt15', 'iy1', 'iyx', 'iy2', 'iyust5', 'iyust15', 'iyalt15', 'iyalt5', '2yust5', '2yust15', '2yalt15', '2y1', '2y2', 'cg2', 'cg1', 'hyt', 'iykgyok', 'iyms11', 'iyms22', 'iymsx1', 'iymsx2'];
     for (const k of SKEYS) cand.push({ t: 's', k, g: sel(k).g, label: labelOf(k), p: pr[k], lift: pr[k] - (base[k] ?? pr[k]) });
     const corMean = cor.h + cor.a, cardMean = (card.h + card.a) * refF;
-    for (const l of COR_LINES) { const p = countOver(corMean, fit.phiCor, l), b0 = countOver(fit.cor.H + fit.cor.A, fit.phiCor, l); cand.push({ t: 'c', st: 'cor', dir: 'u', line: l, g: 'kor', label: `Korner ${L(l)} Üst`, p, lift: p - b0 }, { t: 'c', st: 'cor', dir: 'a', line: l, g: 'kor', label: `Korner ${L(l)} Alt`, p: 1 - p, lift: b0 - p }); }
-    for (const l of CARD_LINES) { const p = countOver(cardMean, fit.phiCard, l), b0 = countOver(fit.cards.H + fit.cards.A, fit.phiCard, l); cand.push({ t: 'c', st: 'card', dir: 'u', line: l, g: 'kart', label: `Kart ${L(l)} Üst`, p, lift: p - b0 }, { t: 'c', st: 'card', dir: 'a', line: l, g: 'kart', label: `Kart ${L(l)} Alt`, p: 1 - p, lift: b0 - p }); }
+    if (!lite) for (const l of COR_LINES) { const p = countOver(corMean, fit.phiCor, l), b0 = countOver(fit.cor.H + fit.cor.A, fit.phiCor, l); cand.push({ t: 'c', st: 'cor', dir: 'u', line: l, g: 'kor', label: `Korner ${L(l)} Üst`, p, lift: p - b0 }, { t: 'c', st: 'cor', dir: 'a', line: l, g: 'kor', label: `Korner ${L(l)} Alt`, p: 1 - p, lift: b0 - p }); }
+    if (!lite) for (const l of CARD_LINES) { const p = countOver(cardMean, fit.phiCard, l), b0 = countOver(fit.cards.H + fit.cards.A, fit.phiCard, l); cand.push({ t: 'c', st: 'card', dir: 'u', line: l, g: 'kart', label: `Kart ${L(l)} Üst`, p, lift: p - b0 }, { t: 'c', st: 'card', dir: 'a', line: l, g: 'kart', label: `Kart ${L(l)} Alt`, p: 1 - p, lift: b0 - p }); }
     for (const [key, lam] of [['h', lh], ['a', la]]) for (const x of pl[key]) {
       if (x.ps < 0.5) continue;
       const on = x.nt ? 0.1 : 0; // notu olan oyuncu sıralamada öne alınır (olasılığı değişmez)
@@ -283,7 +286,7 @@ async function runComp(lg, c, o) {
     notes.push(`${H.name} — son ${hd.agg.n} ${macSoz}: ${fm(hd.agg)}, maç başı ${L(hd.agg.gf)} attı, ${L(hd.agg.ga)} yedi. İç sahada (${hd.aggH.n} maç): ${fm(hd.aggH)}.`);
     notes.push(`${A.name} — son ${ad.agg.n} ${macSoz}: ${fm(ad.agg)}, maç başı ${L(ad.agg.gf)} attı, ${L(ad.agg.ga)} yedi. Deplasmanda (${ad.aggA.n} maç): ${fm(ad.aggA)}.`);
     notes.push(`2,5 üst biten maç oranı: ${H.name} %${Math.round(hd.agg.o25 * 100)}, ${A.name} %${Math.round(ad.agg.o25 * 100)}. Karşılıklı gol: %${Math.round(hd.agg.btts * 100)} ve %${Math.round(ad.agg.btts * 100)}.`);
-    notes.push(`İlk yarıda gol görülen maç oranı: ${H.name} %${Math.round(hd.agg.h05 * 100)}, ${A.name} %${Math.round(ad.agg.h05 * 100)}. Model gollerin %${Math.round(g0.s * 100)} kadarını ilk yarıda bekliyor.`);
+    if (hd.agg.h05 != null && ad.agg.h05 != null) notes.push(`İlk yarıda gol görülen maç oranı: ${H.name} %${Math.round(hd.agg.h05 * 100)}, ${A.name} %${Math.round(ad.agg.h05 * 100)}. Model gollerin %${Math.round(g0.s * 100)} kadarını ilk yarıda bekliyor.`);
     for (const [key, t] of [['h', H], ['a', A]]) {
       const si = sideInfo[key]; const outs = si.list.filter(x => x.k === 'sakat' || x.k === 'cezalı');
       if (!outs.length) continue;
@@ -294,7 +297,7 @@ async function runComp(lg, c, o) {
     if (f.ref && refF !== 1) notes.push(`Hakem ${f.ref}: kart ortalaması lig ortalamasının ${refF > 1 ? 'üstünde' : 'altında'} (katsayı ${L(r2(refF))}).`);
 
     const fx = {
-      id: f.id, lg: lg.id, date: f.date, venue: f.venue || null, ref: f.ref || null,
+      id: f.id, lg: lg.id, lite: lite || undefined, kupon: weak ? false : undefined, date: f.date, venue: f.venue || null, ref: f.ref || null,
       home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo },
       m, base: { lh: r3(g0.lh), la: r3(g0.la) }, cnt, odds: od,
       abs: { h: sideInfo.h.list, a: sideInfo.a.list }, eff: { h: r3(sideInfo.h.attF), a: r3(sideInfo.a.attF) }, pl,
@@ -311,9 +314,9 @@ async function runComp(lg, c, o) {
   // lig dosyası
   const table = c.standings.map(s => {
     const t = T.get(s.id), td = teamData.get(s.id);
-    return { ...s, n: t?.name, logo: t?.logo, form: td?.agg.form, gfA: td?.agg.gf, gaA: td?.agg.ga, o25: td?.agg.o25, btts: td?.agg.btts, cor: td?.agg.cor, cards: td?.agg.cards, h05: td?.agg.h05, att: r2(fit.goals.att[s.id]), def: r2(fit.goals.def[s.id]) };
+    return { ...s, n: t?.name, logo: t?.logo, form: td?.agg.form, gfA: td?.agg.gf, gaA: td?.agg.ga, o25: td?.agg.o25, btts: td?.agg.btts, cor: lite ? null : td?.agg.cor, cards: lite ? null : td?.agg.cards, h05: td?.agg.h05, att: r2(fit.goals.att[s.id]), def: r2(fit.goals.def[s.id]) };
   });
-  await writeFile(path.join(OUT, 'lig', `${lg.id}.json`), JSON.stringify({ id: lg.id, name: lg.name, country: lg.country, euro: !!lg.euro, avg: { h: r2(fit.goals.H), a: r2(fit.goals.A), s: r2(fit.s), cor: r2(fit.cor.H + fit.cor.A), cards: r2(fit.cards.H + fit.cards.A) }, table, absAt: c.absencesAt }));
+  await writeFile(path.join(OUT, 'lig', `${lg.id}.json`), JSON.stringify({ id: lg.id, name: lg.name, country: lg.country, euro: !!lg.euro, lite: lite || undefined, grp: lg.grp || undefined, ok: !weak, avg: { h: r2(fit.goals.H), a: r2(fit.goals.A), s: r2(fit.s), cor: lite ? null : r2(fit.cor.H + fit.cor.A), cards: lite ? null : r2(fit.cards.H + fit.cards.A) }, table, absAt: c.absencesAt }));
   for (const t of c.teams) {
     const td = teamData.get(t.id);
     let next = (c.allFixtures || []).filter(f => (f.home === t.id || f.away === t.id) && +new Date(f.date) > NOW).slice(0, 3).map(f => ({ id: f.id, d: f.date, ha: f.home === t.id ? 'E' : 'D', on: T.get(f.home === t.id ? f.away : f.home)?.name, pred: (c.fixtures || []).some(x => x.id === f.id) }));
@@ -327,13 +330,13 @@ async function runComp(lg, c, o) {
       if (lg.euro && !old.euro) { st = old.st; abs = [...old.abs, ...abs.filter(a => !old.abs.some(x => x.n === a.n && x.k === a.k)).map(a => ({ ...a, c: lg.id }))]; }
     } else meta.counts.players += td.players.length;
     await writeFile(path.join(OUT, 'takim', `${t.id}.json`), JSON.stringify({
-      id: t.id, n: t.name, logo: t.logo, lg: leagueOf.get(t.id) || lg.id, euro: !!lg.euro, st, stEu, agg: td.agg, aggH: td.aggH, aggA: td.aggA, rows: td.rows,
+      id: t.id, n: t.name, logo: t.logo, lg: leagueOf.get(t.id) || lg.id, euro: !!lg.euro, lite: lite || undefined, st, stEu, agg: td.agg, aggH: td.aggH, aggA: td.aggA, rows: td.rows,
       players: td.players.map(p => ({ id: p.id, n: p.name, pos: p.pos, no: p.no, age: p.age, apps: p.apps, st: p.st, min: p.min, g: p.g, a: p.a, sh: p.sh, sot: p.sot, fc: p.fc, fs: p.fs, yc: p.yc, rc: p.rc, sv: p.sv, l5: p.log.slice(0, 5) })),
       abs, next,
       att: r2(fit.goals.att[t.id]), def: r2(fit.goals.def[t.id]),
     }));
   }
-  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, euro: !!lg.euro, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
+  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, euro: !!lg.euro, lite: lite || undefined, ok: !weak, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
 }
 
 for (const lg of LEAGUES) {
@@ -343,6 +346,16 @@ for (const lg of LEAGUES) {
   for (const t of c.teams) leagueOf.set(t.id, lg.id);
   for (const e of Object.values(c.old || {})) { e.t = +new Date(e.date); oldEv.set(e.id, e); }
   await runComp(lg, c, { events });
+}
+// yalnızca skor verisi olan ligler: aynı gol modeli; korner, kart ve oyuncu marketleri yok
+for (const lg of SKOR) {
+  if (!existsSync(path.join(ROOT, 'cache', `${lg.id}.json`))) continue;
+  const c = loadLeague(lg.id);
+  const events = Object.values(c.events).sort((a, b) => a.date.localeCompare(b.date));
+  for (const e of events) { e.t = +new Date(e.date); e.lite = true; finishedById.set(e.id, e); globalEv.set(e.id, e); }
+  for (const t of c.teams) leagueOf.set(t.id, lg.id);
+  const minPrior = Math.min(150, Math.max(60, Math.floor(events.length * 0.35)));
+  await runComp(lg, c, { events, bt: backtestLeague(events, PARAMS, minPrior) });
 }
 
 // ---- Avrupa kupaları: tek ortak model -----------------------------------------
@@ -411,7 +424,7 @@ console.log('  tek tek etkiler (×1e-4, negatif = iyi):', FKEYS.map(k => `${k} $
 {
   const acc = {}, byMin = {};
   for (const r of allRows) {
-    const e = r.m; if (!e.goals || e.home.ht == null) continue;
+    const e = r.m; if (!e.goals || e.lite || e.home.ht == null) continue;
     // kendi kalesine goller: gol kaydındaki takımın hangi tarafı gösterdiği veriden doğrulanır
     const cnt = flip => { let h = 0, a = 0; for (const g of e.goals) { const home = (g.t === e.home.id) !== (flip && !!g.og); if (home) h++; else a++; } return h === e.home.score && a === e.away.score; };
     const flip = cnt(false) ? false : cnt(true) ? true : null; if (flip == null) continue;
@@ -507,12 +520,17 @@ for (const fx of allFixtures) {
   // canlı ekran için: maç başladıktan sonra fikstürden düşse de maç öncesi beklentiler saklanır
   if (history[fx.id]) history[fx.id].live = { home: fx.home, away: fx.away, venue: fx.venue, m: fx.m, cnt: fx.cnt, pr: fx.pr };
 }
-const surprizler = allFixtures.filter(f => f.sur.lvl === 'yüksek' || f.sur.lvl === 'orta').sort((a, b) => (b.sur.lvl === 'yüksek') - (a.sur.lvl === 'yüksek') || b.sur.pS - a.sur.pS);
+const surprizler = allFixtures.filter(f => f.sur && f.kupon !== false && (f.sur.lvl === 'yüksek' || f.sur.lvl === 'orta')).sort((a, b) => (b.sur.lvl === 'yüksek') - (a.sur.lvl === 'yüksek') || b.sur.pS - a.sur.pS);
+
+// ---- basketbol ----------------------------------------------------------------------
+const basket = await buildBasket({ ROOT, OUT, NOW, history, meta });
+allFixtures.push(...basket.fixtures);
+karne.basket = basket.karne;
 
 // ---- kuponlar (farklı maçlardan, bağımsız kabul edilir) -------------------------
 allFixtures.sort((a, b) => a.date.localeCompare(b.date));
 const first = allFixtures.length ? +new Date(allFixtures[0].date) : NOW;
-const near = allFixtures.filter(f => +new Date(f.date) <= first + 4.5 * 86400e3);
+const near = allFixtures.filter(f => f.kupon !== false && +new Date(f.date) <= first + 4.5 * 86400e3);
 const legOf = (f, x) => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: x.label, p: x.p, lift: x.lift, t: x.t, k: x.k, g: x.g, tag: x.tag, st: x.st, dir: x.dir, line: x.line, kind: x.kind, side: x.side, pid: x.pid, q: x.q, mo: x.mo || null });
 const pickFrom = (filter, sort) => {
   const per = [];
@@ -521,27 +539,35 @@ const pickFrom = (filter, sort) => {
 };
 const byP = (a, b) => b.p - a.p;
 const mk = (id, name, desc, legs, guven) => legs.length >= 2 ? { id, name, desc, guven, legs, p: r3(legs.reduce((s, l) => s * l.p, 1)) } : null;
+// çeşitlilik: bir kuponda aynı ligden en çok bir seçim (yetmezse ikinci tur)
+const div = (legs, n) => { const out = [], seenLg = new Set(); for (const l of legs) { if (out.length >= n) break; if (seenLg.has(l.lg)) continue; seenLg.add(l.lg); out.push(l); } for (const l of legs) { if (out.length >= n) break; if (!out.includes(l)) out.push(l); } return out; };
+const sporOf = new Map(allFixtures.map(f => [f.id, f.sp === 'b' ? 'b' : 'f']));
+const trSaat = d => +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', hour12: false }).format(new Date(d)) % 24;
+const gece = l => { const t = +new Date(l.date); return t > NOW && t < NOW + 30 * 3600e3 && trSaat(l.date) < 8; }; // Türkiye saatiyle 00:00–08:00 arası başlayanlar
 const strong = pickFrom(x => x.tag === 'güvenli', byP);
 const surLegs = surprizler.filter(f => near.includes(f)).map(f => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: f.sur.label, p: f.sur.pS, t: 's', k: f.sur.k, g: 'ms', tag: 'sürpriz' }));
 const riskLegs = pickFrom(x => x.tag === 'riskli', byP).sort((a, b) => b.lift - a.lift);
 const coupons = [
-  mk('kasa', 'Kasa Kuponu', 'En güvenilir iki seçim. Tek tek oranlar 1,35 ve üstü; 1,20’lik seçim yok.', strong.slice(0, 2), 'yüksek'),
-  mk('uclu', 'Başkanın Üçlüsü', 'En güvenilir üç seçim', strong.slice(0, 3), 'yüksek'),
-  mk('gol', 'Gol Kuponu', 'Alt/üst ve karşılıklı gol seçimleri', pickFrom(x => ['au', 'kg', 'evau', 'depau'].includes(x.g) && x.tag !== 'riskli', byP).slice(0, 3), 'orta'),
-  mk('yari', 'İlk Yarı Kuponu', 'İlk yarı ve yarı marketleri', pickFrom(x => ['iy', 'iyau', '2y', '2yau', 'cokgol', 'iyms', 'yarigol', 'iykg'].includes(x.g) && x.tag !== 'riskli', byP).slice(0, 3), 'orta'),
+  mk('kasa', 'Kasa Kuponu', 'En güvenilir iki seçim. Tek tek oranlar 1,35 ve üstü; 1,20’lik seçim yok.', div(strong, 2), 'yüksek'),
+  mk('uclu', 'Başkanın Üçlüsü', 'En güvenilir üç seçim', div(strong, 3), 'yüksek'),
+  mk('gece', 'Gece Kuponu', 'Türkiye saatiyle gece 00:00–08:00 arasında başlayan en yakın maçlardan en güvenilir seçimler', div(strong.filter(gece), 3), 'orta'),
+  mk('basket', 'Basketbol Kuponu', 'Basketbol maçlarından en güvenilir üç seçim', div(strong.filter(l => sporOf.get(l.fid) === 'b'), 3), 'orta'),
+  mk('gol', 'Gol Kuponu', 'Alt/üst ve karşılıklı gol seçimleri', div(pickFrom(x => ['au', 'kg', 'evau', 'depau'].includes(x.g) && x.tag !== 'riskli', byP), 3), 'orta'),
+  mk('yari', 'İlk Yarı Kuponu', 'İlk yarı ve yarı marketleri', div(pickFrom(x => ['iy', 'iyau', '2y', '2yau', 'cokgol', 'iyms', 'yarigol', 'iykg'].includes(x.g) && x.tag !== 'riskli', byP), 3), 'orta'),
   mk('kornerkart', 'Korner – Kart Kuponu', 'Korner ve kart çizgileri', pickFrom(x => x.t === 'c', byP).slice(0, 3), 'orta'),
   mk('oyuncu', 'Oyuncu Kuponu', 'Oyuncu şut ve gol katkısı seçimleri', pickFrom(x => x.t === 'p', byP).slice(0, 3), 'orta'),
-  mk('dortlu', 'Dengeli Dörtlü', 'Maça özgü öne çıkan dört seçim, daha yüksek oran', pickFrom(x => x.tag === 'öne çıkan' && x.p >= 0.5, byP).slice(0, 4), 'düşük'),
+  mk('dortlu', 'Dengeli Dörtlü', 'Maça özgü öne çıkan dört seçim, daha yüksek oran', div(pickFrom(x => x.tag === 'öne çıkan' && x.p >= 0.5, byP), 4), 'düşük'),
   mk('golcu', 'Golcü Kuponu', 'Gol atma olasılığı en yüksek üç oyuncu', near.filter(f => f.scorer).map(f => legOf(f, f.scorer)).sort(byP).slice(0, 3), 'düşük'),
-  mk('riskli', 'Riskli İkili', 'Yüksek oranlı iki seçim. Tutma ihtimali düşük, getirisi yüksek.', riskLegs.slice(0, 2), 'düşük'),
-  mk('surpriz', 'Sürpriz Kuponu', 'Sürpriz alarmı verilen maçlarda favoriye karşı', surLegs.slice(0, 3), 'düşük'),
-  mk('yuksek', 'Yüksek Oran', 'Üç riskli seçim birden. Kasanın küçük bir kısmıyla denenir.', riskLegs.slice(0, 3), 'düşük'),
+  mk('riskli', 'Riskli İkili', 'Yüksek oranlı iki seçim. Tutma ihtimali düşük, getirisi yüksek.', div(riskLegs, 2), 'düşük'),
+  mk('surpriz', 'Sürpriz Kuponu', 'Sürpriz alarmı verilen maçlarda favoriye karşı', div(surLegs, 3), 'düşük'),
+  mk('yuksek', 'Yüksek Oran', 'Üç riskli seçim birden. Kasanın küçük bir kısmıyla denenir.', div(riskLegs, 3), 'düşük'),
 ].filter(Boolean);
-const bankolar = strong.filter(l => l.p >= 0.62).slice(0, 8);
-const macIci = near.flatMap(f => f.smc.slice(0, 1).map(s => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, legs: s.legs, p: s.p }))).sort(byP).slice(0, 8);
+const bankolar = div(strong.filter(l => l.p >= 0.62), 8);
+const macIci = near.flatMap(f => (f.smc || []).slice(0, 1).map(s => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, legs: s.legs, p: s.p }))).sort(byP).slice(0, 8);
 
 // ---- tahmin geçmişini notla ---------------------------------------------------
 function grade(pk, e) {
+  if (pk.t === 'b') return e.q !== undefined ? basket.grade(pk.k, e) : null;
   const a = e.home.ht, b = e.away.ht, c2 = e.home.score - a, d = e.away.score - b;
   if (pk.t === 's') return a == null ? null : sel(pk.k).fn(a, b, c2, d);
   if (pk.t === 'c') {
@@ -558,9 +584,9 @@ function grade(pk, e) {
 }
 const graded = [];
 for (const id of Object.keys(history)) {
-  const h = history[id], e = finishedById.get(id);
+  const h = history[id], e = finishedById.get(id) || basket.finished.get(id);
   if (!e) { if (NOW - +new Date(h.date) > 21 * 86400e3) delete history[id]; continue; }
-  h.score = `${e.home.score}-${e.away.score}`; h.ht = `${e.home.ht}-${e.away.ht}`;
+  h.score = `${e.home.score}-${e.away.score}`; h.ht = e.home.ht == null ? null : `${e.home.ht}-${e.away.ht}`;
   for (const pk of h.picks) { const g = grade(pk, e); pk.won = g == null ? null : !!g; }
   graded.push(h);
 }
