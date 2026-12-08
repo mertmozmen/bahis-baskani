@@ -20,7 +20,7 @@ export function backtestLeague(events, P = PARAMS, minPrior = 150, lite = false,
     const day = m.date.slice(0, 10);
     if (day !== fitDay) { fit = fitLeague(ms.slice(0, i), +new Date(day + 'T00:00:00Z'), P, lite); fitDay = day; }
     if (fit.goals.att[m.home.id] == null || fit.goals.att[m.away.id] == null) continue;
-    const g = predictGoals(fit, m.home.id, m.away.id);
+    const g = predictGoals(fit, m.home.id, m.away.id, P);
     const st = buildStates({ ...g, rho: P.rho }, P);
     const pr = allProbs(st, lite ? BKEYS : undefined);
     const a = m.home.ht, b = m.away.ht, c = m.home.score - a, d = m.away.score - b;

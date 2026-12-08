@@ -130,6 +130,8 @@ function extractOdds(sum) {
     src: o.provider?.name || null,
     h: amToDec(o.homeTeamOdds?.moneyLine), d: amToDec(o.drawOdds?.moneyLine), a: amToDec(o.awayTeamOdds?.moneyLine),
     line: o.overUnder ?? null, over: amToDec(o.overOdds), under: amToDec(o.underOdds),
+    // açılış oranları (oran hareketi için)
+    oh: amToDec(+o.moneyline?.home?.open?.odds || null), od: amToDec(+o.moneyline?.draw?.open?.odds || null), oa: amToDec(+o.moneyline?.away?.open?.odds || null),
   };
   return (out.h || out.over) ? out : null;
 }
@@ -215,7 +217,7 @@ async function runLeague(lg, known = new Set()) {
   console.log(`\n== ${lg.name} (${lg.id})`);
   const cacheFile = path.join(CACHE, `${lg.id}.json`);
   const cache = existsSync(cacheFile) ? JSON.parse(await readFile(cacheFile, 'utf8')) : { events: {} };
-  cache.events ||= {}; if (lg.euro) cache.dom ||= {};
+  cache.events ||= {}; if (lg.euro) cache.dom ||= {}; else { cache.old ||= {}; cache.oldSeasons ||= {}; }
 
   const tj = await getJSON(`${ESPN}/${lg.id}/teams`);
   const teams = (tj?.sports?.[0]?.leagues?.[0]?.teams || []).map(x => ({
@@ -244,6 +246,19 @@ async function runLeague(lg, known = new Set()) {
       if (new Date(e.date).getTime() < now - 3 * 3600e3) continue;
       const sides = Object.fromEntries(c.competitors.map(x => [x.homeAway, x.team.id]));
       fixtures.set(e.id, { id: e.id, date: e.date, home: sides.home, away: sides.away, venue: c.venue?.fullName || null });
+    }
+    if (!lg.euro && cur?.season?.year) for (const yr of [2, 3, 4].map(k => cur.season.year - k)) { // aralarındaki eski maçlar için: yalnızca skor
+      if ((cache.oldSeasons?.[t.id] || []).includes(yr)) continue;
+      const old = await getJSON(`${ESPN}/${lg.id}/teams/${t.id}/schedule?season=${yr}`);
+      if (!old) continue;
+      for (const e of old.events || []) {
+        const c = e.competitions?.[0]; if (!c?.status?.type?.completed) continue;
+        const sd = Object.fromEntries(c.competitors.map(x => [x.homeAway, x]));
+        const sc = x => +(x?.score?.value ?? x?.score?.displayValue ?? x?.score);
+        if (!sd.home || !sd.away || Number.isNaN(sc(sd.home)) || Number.isNaN(sc(sd.away))) continue;
+        cache.old[e.id] = { id: e.id, date: e.date, lg: lg.id, home: { id: sd.home.team.id, name: trName(sd.home.team.displayName), score: sc(sd.home) }, away: { id: sd.away.team.id, name: trName(sd.away.team.displayName), score: sc(sd.away) } };
+      }
+      (cache.oldSeasons[t.id] ||= []).push(yr);
     }
     if (lg.euro) { // takımın kendi ligi ve bu sezonki lig maçları
       const info = await getJSON(`${ESPN}/${lg.id}/teams/${t.id}`);
@@ -337,6 +352,26 @@ async function runLeague(lg, known = new Set()) {
   console.log(`  kayıt: ${Object.keys(cache.events).length} maç, ${sel.length} yaklaşan maç`);
 }
 
+// ---- Para akışı: Betfair borsasında eşleşen bahis hacmi (arbworld.net üzerinden) -------------
+async function fetchMoney() {
+  const file = path.join(CACHE, 'para.json');
+  const old = existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : { rows: [] };
+  const rows = [];
+  for (const [k, page] of [['ms', '1x2'], ['au25', 'over-under-2-5']]) {
+    const html = await getText(`https://arbworld.net/moneyway/football/${page}`, 2);
+    const m = html && /<script type="application\/json" id="table-snapshot">([\s\S]*?)<\/script>/.exec(html);
+    if (!m) { console.log(`  ! para akışı (${page}) alınamadı`); continue; }
+    let data; try { data = JSON.parse(m[1]).data || []; } catch { continue; }
+    for (const x of data) rows.push({ k, date: x.date.replace(' ', 'T') + 'Z', lig: x.leage, home: x.home, away: x.away, o: [x.coef_1, x.coef_x, x.coef_2], n: [x.coef_1_new, x.coef_x_new, x.coef_2_new], v: [x.volume_1, x.volume_x, x.volume_2].map(v => Math.round(v || 0)), at: x.last_update.replace(' ', 'T') + 'Z' });
+  }
+  if (!rows.length) { console.log('  ! para akışı alınamadı, eldeki korunuyor'); return; }
+  // bu turda görünmeyen ama henüz oynanmamış maçların son bilinen değerleri korunur
+  const key = r => r.k + '|' + r.date + '|' + r.home + '|' + r.away, seen = new Set(rows.map(key));
+  for (const r of old.rows || []) if (!seen.has(key(r)) && +new Date(r.date) > Date.now() - 4 * 3600e3) rows.push(r);
+  await writeFile(file, JSON.stringify({ at: new Date().toISOString(), rows }));
+  console.log(`\n== Para akışı: ${rows.length} satır`);
+}
+
 const known = new Set();
 for (const lg of LEAGUES) {
   if (ONLY && lg.id !== ONLY) continue;
@@ -348,3 +383,4 @@ for (const lg of EURO) {
   if (ONLY && lg.id !== ONLY) continue;
   try { await runLeague(lg, known); } catch (e) { console.error(`!! ${lg.id} başarısız:`, e.message); process.exitCode = 1; }
 }
+if (!ONLY || ONLY === 'para') await fetchMoney();

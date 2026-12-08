@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { LEAGUES, EURO, LAST_N } from './config.mjs';
 import { PARAMS, fitLeague, predictGoals, buildStates, allProbs, jointProb, rate, countOver, poisAtLeast, sel, labelOf, COR_LINES, CARD_LINES } from '../site/js/model.js';
 import { backtestLeague, score, loadLeague } from './backtest.mjs';
+import { oneriler } from '../site/js/canli.js';
+import { teamIndex, h2hIndex, features, learn, adjust, reasons, FKEYS } from './surpriz.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'site', 'data');
@@ -15,6 +17,7 @@ const r2 = x => x == null ? null : Math.round(x * 100) / 100;
 const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
 const share = (a, f) => a.length ? a.filter(f).length / a.length : null;
 const L = x => String(x).replace('.', ',');
+const PMAXF = 0.74; // bu olasılığın üstü: adil oran 1,35'in altı
 
 const MONTHS = { oca: 0, 'şub': 1, sub: 1, mar: 2, nis: 3, may: 4, haz: 5, tem: 6, 'ağu': 7, agu: 7, eyl: 8, eki: 9, kas: 10, ara: 11 };
 function parseTrDate(s) {
@@ -97,7 +100,14 @@ const allFixtures = [], karne = { leagues: {}, at: new Date(NOW).toISOString() }
 const meta = { updatedAt: new Date(NOW).toISOString(), params: PARAMS, leagues: [], counts: { matches: 0, teams: 0, players: 0, absences: 0 } };
 const finishedById = new Map();
 
-const leagueOf = new Map(), globalEv = new Map();
+const leagueOf = new Map(), globalEv = new Map(), oldEv = new Map();
+const nrm = s => (s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const NOTLAR = existsSync(path.join(ROOT, 'veri', 'notlar.json')) ? JSON.parse(await readFile(path.join(ROOT, 'veri', 'notlar.json'), 'utf8')) : {};
+const gecerli = n => n && n.not && (!n.bitis || +new Date(n.bitis + 'T23:59:59Z') > NOW);
+const oyuncuNot = new Map((NOTLAR.oyuncu || []).filter(gecerli).map(n => [nrm(n.ad), n]));
+const takimNot = (NOTLAR.takim || []).filter(gecerli);
+const sched = new Map(), stand = new Map(); // takım → maç zamanları (oynanmış + fikstür), kupa/lig → puan durumu
+const schedAdd = (id, t) => { let x = sched.get(id); if (!x) sched.set(id, x = new Set()); x.add(t); };
 async function runComp(lg, c, o) {
   const events = o.events, evTeam = o.evTeam || o.events;
   const macSoz = lg.euro ? 'maç' : 'lig maçı';
@@ -138,6 +148,8 @@ async function runComp(lg, c, o) {
   }
   meta.counts.matches += o.count ?? events.length; meta.counts.teams += c.teams.filter(t => !lg.euro || !leagueOf.has(t.id)).length; meta.counts.absences += (c.absences || []).filter(a => a.kind !== 'sınırda' && !(lg.euro && leagueOf.has(a.teamId))).length;
 
+  for (const f of c.allFixtures || []) { const t = +new Date(f.date); schedAdd(f.home, t); schedAdd(f.away, t); }
+  stand.set(lg.id, c.standings);
   // ---- fikstür tahminleri -----------------------------------------------
   const fixturesOut = [];
   for (const f of (c.fixtures || []).sort((a, b) => a.date.localeCompare(b.date))) {
@@ -187,7 +199,8 @@ async function runComp(lg, c, o) {
         const f90 = expMin / 90;
         const lg_ = per('g') * f90 * (lam / teamGF), la_ = per('a') * f90 * (lam / teamGF);
         const sf = shPred / teamSh;
-        list.push({ id: p.id, n: p.name, pos: p.pos, min: Math.round(expMin), ps: r2(ps), q: Math.min(0.55, lg_ / lam), la: r3(la_), sh: r3(per('sh') * f90 * sf), sot: r3(per('sot') * f90 * sf), yc: r3(Math.min(0.9, per('yc') * f90 * (cardPred / teamCards))), g: p.g, a: p.a, apps: p.apps });
+        const nt = oyuncuNot.get(nrm(p.name)); const ntOk = nt && (!nt.takim || nrm(nt.takim) === nrm(T.get(tid).name));
+        list.push({ id: p.id, n: p.name, pos: p.pos, nt: ntOk ? nt.not : undefined, min: Math.round(expMin), ps: r2(ps), q: Math.min(0.55, lg_ / lam), la: r3(la_), sh: r3(per('sh') * f90 * sf), sot: r3(per('sot') * f90 * sf), yc: r3(Math.min(0.9, per('yc') * f90 * (cardPred / teamCards))), g: p.g, a: p.a, apps: p.apps });
       }
       const sq = list.reduce((s, x) => s + x.q, 0); if (sq > 0.92) for (const x of list) x.q *= 0.92 / sq;
       for (const x of list) x.q = r3(x.q);
@@ -213,10 +226,11 @@ async function runComp(lg, c, o) {
     for (const l of CARD_LINES) { const p = countOver(cardMean, fit.phiCard, l), b0 = countOver(fit.cards.H + fit.cards.A, fit.phiCard, l); cand.push({ t: 'c', st: 'card', dir: 'u', line: l, g: 'kart', label: `Kart ${L(l)} Üst`, p, lift: p - b0 }, { t: 'c', st: 'card', dir: 'a', line: l, g: 'kart', label: `Kart ${L(l)} Alt`, p: 1 - p, lift: b0 - p }); }
     for (const [key, lam] of [['h', lh], ['a', la]]) for (const x of pl[key]) {
       if (x.ps < 0.5) continue;
-      cand.push({ t: 'p', kind: 'gol', side: key, pid: x.id, q: x.q, g: 'oyuncu', label: `${x.n} gol atar`, p: 1 - Math.exp(-lam * x.q), lift: 0.05 });
-      cand.push({ t: 'p', kind: 'ga', side: key, pid: x.id, g: 'oyuncu', label: `${x.n} gol veya asist`, p: 1 - Math.exp(-(lam * x.q + x.la)), lift: 0.03 });
-      cand.push({ t: 'p', kind: 'sut2', side: key, pid: x.id, g: 'oyuncu-şut', label: `${x.n} 1,5 üst şut`, p: poisAtLeast(x.sh, 2), lift: 0 });
-      cand.push({ t: 'p', kind: 'isb1', side: key, pid: x.id, g: 'oyuncu-şut', label: `${x.n} isabetli şut 0,5 üst`, p: poisAtLeast(x.sot, 1), lift: 0 });
+      const on = x.nt ? 0.1 : 0; // notu olan oyuncu sıralamada öne alınır (olasılığı değişmez)
+      cand.push({ t: 'p', kind: 'gol', side: key, pid: x.id, q: x.q, g: 'oyuncu', label: `${x.n} gol atar`, p: 1 - Math.exp(-lam * x.q), lift: 0.05, on });
+      cand.push({ t: 'p', kind: 'ga', side: key, pid: x.id, g: 'oyuncu', label: `${x.n} gol veya asist`, p: 1 - Math.exp(-(lam * x.q + x.la)), lift: 0.03, on });
+      cand.push({ t: 'p', kind: 'sut2', side: key, pid: x.id, g: 'oyuncu-şut', label: `${x.n} 1,5 üst şut`, p: poisAtLeast(x.sh, 2), lift: 0, on });
+      cand.push({ t: 'p', kind: 'isb1', side: key, pid: x.id, g: 'oyuncu-şut', label: `${x.n} isabetli şut 0,5 üst`, p: poisAtLeast(x.sot, 1), lift: 0, on });
     }
     // piyasa oranı ile karşılaştırma
     const od = f.odds || null;
@@ -225,14 +239,18 @@ async function runComp(lg, c, o) {
       const mo = cnd.k === 'ms1' ? od.h : cnd.k === 'msx' ? od.d : cnd.k === 'ms2' ? od.a : (od.line != null && cnd.k === `ust${od.line * 10}`) ? od.over : (od.line != null && cnd.k === `alt${od.line * 10}`) ? od.under : null;
       if (mo) { cnd.mo = mo; cnd.val = r3(cnd.p * mo - 1); }
     }
-    // seçim: 2 güvenli (yüksek olasılık) + 3 öne çıkan (bu maça özgü sapma) + 1 oyuncu
+    // seçim: 2 güvenli + 3 öne çıkan (bu maça özgü sapma) + 1 riskli (yüksek oran) + 1 oyuncu.
+    // Adil oranı 1,35'in altında kalan (olasılığı %74'ü aşan) seçim önerilmez: getirisi riske değmez.
+    const PMAX = 0.74;
     const top = [], seen = new Set();
     const take = (x, tag) => { top.push({ ...x, tag }); seen.add(x.g); };
     const nonP = cand.filter(x => x.t !== 'p');
-    for (const x of nonP.filter(x => x.p >= 0.68 && x.p <= 0.84 && x.lift >= 0.02).sort((a, b) => b.p - a.p)) { if (seen.has(x.g)) continue; take(x, 'güvenli'); if (top.length >= 2) break; }
-    for (const x of nonP.filter(x => x.p >= 0.5 && x.p <= 0.76).sort((a, b) => b.lift - a.lift)) { if (seen.has(x.g)) continue; take(x, 'öne çıkan'); if (top.length >= 5) break; }
-    if (top.length < 3) for (const x of nonP.filter(x => x.p >= 0.6 && x.p <= 0.84).sort((a, b) => b.p - a.p)) { if (seen.has(x.g)) continue; take(x, 'güvenli'); if (top.length >= 4) break; }
-    const bestP = cand.filter(x => x.t === 'p' && x.p >= 0.5 && x.p <= 0.84).sort((a, b) => b.p - a.p)[0];
+    for (const x of nonP.filter(x => x.p >= 0.6 && x.p <= PMAX && x.lift >= 0.02).sort((a, b) => (b.p + 0.6 * b.lift) - (a.p + 0.6 * a.lift))) { if (seen.has(x.g)) continue; take(x, 'güvenli'); if (top.length >= 2) break; }
+    for (const x of nonP.filter(x => x.p >= 0.45 && x.p <= 0.66).sort((a, b) => b.lift - a.lift)) { if (seen.has(x.g)) continue; take(x, 'öne çıkan'); if (top.length >= 5) break; }
+    if (top.length < 3) for (const x of nonP.filter(x => x.p >= 0.55 && x.p <= PMAX).sort((a, b) => b.p - a.p)) { if (seen.has(x.g)) continue; take(x, 'güvenli'); if (top.length >= 4) break; }
+    const risky = nonP.filter(x => x.t === 's' && x.p >= 0.22 && x.p <= 0.42 && x.lift >= 0.03 && !['msx', 'iyx'].includes(x.k)).sort((a, b) => b.lift - a.lift).find(x => !seen.has(x.g));
+    if (risky) take(risky, 'riskli');
+    const bestP = cand.filter(x => x.t === 'p' && x.p >= 0.45 && x.p <= PMAX).sort((a, b) => (b.p + b.on) - (a.p + a.on))[0];
     if (bestP) top.push({ ...bestP, tag: 'oyuncu' });
     const scorer = cand.filter(x => x.t === 'p' && x.kind === 'gol').sort((a, b) => b.p - a.p)[0] || null;
     // aynı maç kombineleri (skor tabanlı, kesin ortak olasılık)
@@ -279,7 +297,8 @@ async function runComp(lg, c, o) {
       id: f.id, lg: lg.id, date: f.date, venue: f.venue || null, ref: f.ref || null,
       home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo },
       m, base: { lh: r3(g0.lh), la: r3(g0.la) }, cnt, odds: od,
-      abs: { h: sideInfo.h.list, a: sideInfo.a.list }, pl,
+      abs: { h: sideInfo.h.list, a: sideInfo.a.list }, eff: { h: r3(sideInfo.h.attF), a: r3(sideInfo.a.attF) }, pl,
+      nots: takimNot.filter(n => [nrm(H.name), nrm(A.name)].includes(nrm(n.ad))).map(n => ({ ad: n.ad, not: n.not })),
       top: top.map(x => ({ ...x, p: r3(x.p), lift: r3(x.lift) })), scorer: scorer && { ...scorer, p: r3(scorer.p), lift: undefined }, smc, notes,
       form: { h: hd.agg.form, a: ad.agg.form }, rank: { h: hd.st?.rank ?? null, a: ad.st?.rank ?? null },
       pr: { ms1: r3(pr.ms1), msx: r3(pr.msx), ms2: r3(pr.ms2), ust25: r3(pr.ust25), kgvar: r3(pr.kgvar), iyust5: r3(pr.iyust5) },
@@ -322,6 +341,7 @@ for (const lg of LEAGUES) {
   const events = Object.values(c.events).sort((a, b) => a.date.localeCompare(b.date));
   for (const e of events) { e.t = +new Date(e.date); finishedById.set(e.id, e); globalEv.set(e.id, e); }
   for (const t of c.teams) leagueOf.set(t.id, lg.id);
+  for (const e of Object.values(c.old || {})) { e.t = +new Date(e.date); oldEv.set(e.id, e); }
   await runComp(lg, c, { events });
 }
 
@@ -350,40 +370,174 @@ for (const lg of LEAGUES) {
   }
 }
 
+// ---- sürpriz katmanı ------------------------------------------------------------
+const idx = teamIndex([...globalEv.values()]);
+const h2hOf = h2hIndex([...globalEv.values(), ...oldEv.values()]);
+for (const e of globalEv.values()) { schedAdd(e.home.id, e.t); schedAdd(e.away.id, e.t); }
+const schedArr = new Map([...sched].map(([id, s]) => [id, [...s].sort((a, b) => a - b)]));
+const nextOf = (id, t) => { const a = schedArr.get(id); if (!a) return null; const n = a.find(x => x > t + 3600e3); return n == null ? null : (n - t) / 86400e3; };
+const sRows = allRows.map(r => {
+  const f = features(r.m, r.pr, idx, nextOf, h2hOf); const [a, b, c2, d] = r.st; const hg = a + c2, ag = b + d;
+  return { ...f, r, y: (f.favHome ? ag > hg : hg > ag) ? 1 : 0, draw: hg === ag ? 1 : 0, t: r.m.t };
+}).sort((a, b) => a.t - b.t);
+const sModel = learn(sRows);
+// sinyaller yalnızca çapraz doğrulamada modelin kendi olasılığını geçerse olasılığı değiştirir
+const useAdj = sModel.chosen.length > 0 && sModel.best < sModel.raw - 1e-4;
+const pUpset = f => useAdj ? adjust(sModel, f.pDog, f.x) : f.pDog;
+// "favori var" demek için: favori en az %45 ve diğer taraftan en az 12 puan önde
+const isClear = f => f.pFav >= 0.45 && f.pFav - f.pDog >= 0.12;
+const lvlOf = p => p >= 0.25 ? 'yüksek' : p >= 0.18 ? 'orta' : 'düşük';
+console.log(`Sürpriz katmanı: ${sModel.n} maç, sürpriz oranı %${(100 * sRows.filter(r => r.y).length / sRows.length).toFixed(1)}, log kayıp model ${sModel.raw.toFixed(4)} → sinyallerle ${sModel.best.toFixed(4)}; olasılığı değiştiren sinyal: ${useAdj ? sModel.chosen.join(', ') : 'yok'}`);
+console.log('  tek tek etkiler (×1e-4, negatif = iyi):', FKEYS.map(k => `${k} ${(sModel.single[k] * 1e4).toFixed(1)}`).join(' | '));
+{
+  const clear = sRows.filter(isClear).map(r => ({ ...r, pS: pUpset(r), why: reasons(r) }));
+  const grp = (rows, key) => { const o = {}; for (const r of rows) { const k = key(r); const g = (o[k] ||= { n: 0, exp: 0, hit: 0, fail: 0 }); g.n++; g.exp += r.pS; g.hit += r.y; g.fail += r.y + r.draw; } return Object.entries(o).map(([k, g]) => ({ k, n: g.n, exp: r3(g.exp / g.n), hit: r3(g.hit / g.n), fail: r3(g.fail / g.n) })); };
+  const ord = ['yüksek', 'orta', 'düşük'];
+  karne.surpriz = {
+    n: clear.length, signals: FKEYS.map(k => ({ k, d: Math.round(sModel.single[k] * 1e5) / 10 })), used: useAdj ? sModel.chosen : [],
+    levels: grp(clear, r => lvlOf(r.pS)).sort((a, b) => ord.indexOf(a.k) - ord.indexOf(b.k)),
+    byWhy: grp(clear, r => r.why.pro.length >= 3 ? '3+' : String(r.why.pro.length)).sort((a, b) => a.k.localeCompare(b.k)),
+    son: clear.filter(r => r.y && r.pDog <= 0.25).sort((a, b) => b.t - a.t).slice(0, 16).map(r => ({
+      id: r.r.m.id, date: r.r.m.date, lg: r.r.m.lg, h: r.r.m.home.name, a: r.r.m.away.name, score: `${r.r.m.home.score}-${r.r.m.away.score}`,
+      dog: r.dog.name, fav: r.fav.name, ev: !r.favHome, p: r3(r.pDog), why: r.why.pro.slice(0, 4).map(x => x.t),
+    })),
+  };
+  console.log('  alarm düzeyine göre:', karne.surpriz.levels.map(l => `${l.k}: ${l.n} maç, beklenen %${(l.exp * 100).toFixed(0)} → gerçek %${(l.hit * 100).toFixed(0)}`).join(' | '));
+  if (process.env.BB_MAC) for (const r of sRows.filter(r => (r.r.m.home.name + r.r.m.away.name).includes(process.env.BB_MAC))) console.log('  >>', r.r.m.date.slice(0, 10), r.r.m.home.name, `${r.r.m.home.score}-${r.r.m.away.score}`, r.r.m.away.name, 'ms1/x/2', [r.r.pr.ms1, r.r.pr.msx, r.r.pr.ms2].map(x => x.toFixed(2)).join('/'), reasons(r).pro.map(x => x.t).join(' '));
+  console.log('  gerekçe sayısına göre:', karne.surpriz.byWhy.map(l => `${l.k}: ${l.n} maç, beklenen %${(l.exp * 100).toFixed(0)} → gerçek %${(l.hit * 100).toFixed(0)}`).join(' | '));
+}
+
+// ---- maç içi modelin sınanması: 30., 60. ve 75. dakikadaki skor ve kırmızı kartlarla -------------
+{
+  const acc = {}, byMin = {};
+  for (const r of allRows) {
+    const e = r.m; if (!e.goals || e.home.ht == null) continue;
+    // kendi kalesine goller: gol kaydındaki takımın hangi tarafı gösterdiği veriden doğrulanır
+    const cnt = flip => { let h = 0, a = 0; for (const g of e.goals) { const home = (g.t === e.home.id) !== (flip && !!g.og); if (home) h++; else a++; } return h === e.home.score && a === e.away.score; };
+    const flip = cnt(false) ? false : cnt(true) ? true : null; if (flip == null) continue;
+    const sideOf = g => ((g.t === e.home.id) !== (flip && !!g.og)) ? 'h' : 'a';
+    for (const T of [30, 60, 75]) {
+      const before = g => T <= 45 ? g.p === 1 && g.m <= T : g.p === 1 || g.m <= T;
+      const gb = e.goals.filter(before), ga = e.goals.filter(g => !before(g)).sort((x, y) => x.p - y.p || x.m - y.m);
+      const red = side => (e.cards || []).filter(c => c.r && before(c) && c.t === (side === 'h' ? e.home.id : e.away.id)).length;
+      const st = { state: 'in', ht: false, period: T <= 45 ? 1 : 2, min: T, h: { n: e.home.name, score: gb.filter(g => sideOf(g) === 'h').length, rc: red('h'), yc: 0, sot: null, cor: null }, a: { n: e.away.name, score: gb.filter(g => sideOf(g) === 'a').length, rc: red('a'), yc: 0, sot: null, cor: null } };
+      const res = { h: e.home.score, a: e.away.score, next: ga.length ? sideOf(ga[0]) : null, h1: e.home.ht + e.away.ht };
+      for (const x of oneriler({ lh: r.g.lh, la: r.g.la, s: r.g.s }, st).all) {
+        if (!x.tier || !x.chk) continue;
+        for (const o of [(acc[x.tier] ||= { n: 0, exp: 0, hit: 0 }), ((byMin[T] ||= {})[x.tier] ||= { n: 0, exp: 0, hit: 0 })]) { o.n++; o.exp += x.p; o.hit += x.chk(res) ? 1 : 0; }
+      }
+    }
+  }
+  const fmt = o => ['yüksek', 'orta', 'düşük'].filter(k => o[k]).map(k => ({ k, n: o[k].n, exp: r3(o[k].exp / o[k].n), hit: r3(o[k].hit / o[k].n) }));
+  karne.canli = { tiers: fmt(acc), byMin: Object.entries(byMin).map(([m, o]) => ({ min: +m, tiers: fmt(o) })) };
+  console.log('Maç içi model:', karne.canli.tiers.map(t => `${t.k}: ${t.n} öneri, beklenen %${(t.exp * 100).toFixed(1)} → gerçek %${(t.hit * 100).toFixed(1)}`).join(' | '));
+}
+
+// para akışı (Betfair borsası) satırlarını maçlarla eşleştir
+const PARA = existsSync(path.join(ROOT, 'cache', 'para.json')) ? JSON.parse(await readFile(path.join(ROOT, 'cache', 'para.json'), 'utf8')) : { rows: [] };
+const ALIAS2 = { utd: 'united', atl: 'atletico', st: 'saint', ath: 'athletic', munchen: 'munich', inter: 'internazionale', sporting: 'sporting', spurs: 'tottenham', wolves: 'wolverhampton', forest: 'nottingham' };
+const toks = s => nrm(s).split(' ').filter(x => x && !['fc', 'cf', 'sc', 'ac', 'as', 'fk', 'sk', 'afc', 'cd', 'ud', 'rc', 'rcd', 'club', 'de', 'the', 'ca', 'ss', 'us'].includes(x)).map(x => ALIAS2[x] || x);
+const sim = (a, b) => { const A = toks(a), B = toks(b); if (!A.length || !B.length) return 0; let hit = 0; for (const x of A) if (B.some(y => x === y || (x.length >= 3 && y.startsWith(x)) || (y.length >= 3 && x.startsWith(y)))) hit++; return Math.min(1, hit / Math.min(A.length, B.length)); };
+function paraOf(fx, k) {
+  const t = +new Date(fx.date);
+  const c = PARA.rows.filter(r => r.k === k && Math.abs(+new Date(r.date) - t) <= 10 * 60e3).map(r => ({ r, sh: sim(r.home, fx.home.n), sa: sim(r.away, fx.away.n) })).filter(x => x.sh >= 0.5 && x.sa >= 0.5).sort((a, b) => (b.sh + b.sa) - (a.sh + a.sa));
+  if (!c.length || (c[1] && c[1].sh + c[1].sa >= c[0].sh + c[0].sa)) return null;
+  const r = c[0].r, tot = r.v[0] + r.v[1] + r.v[2]; if (!tot) return null;
+  return { o: r.o, n: r.n, v: r.v, tot, pct: r.v.map(v => r3(v / tot)), at: r.at };
+}
+// kupalarda lig aşaması baskısı: ilk 8 doğrudan, 9–24 play-off, 25+ elenir
+function stakes(lgId, tid, name) {
+  if (!lgId.startsWith('uefa')) return null;
+  const st = stand.get(lgId) || [], me = st.find(s => s.id === tid); if (!me || me.p < 4 || st.length < 30) return null;
+  const at = r => st.find(s => s.rank === r)?.pts; const p8 = at(8), p9 = at(9), p24 = at(24), p25 = at(25);
+  const pu = d => d === 0 ? 'aynı puanda' : `${d} puan`;
+  if (me.rank >= 25 && p24 - me.pts <= 4) return { need: true, t: `${name} ilk 24'ün dışında (24. sıra ile fark: ${pu(p24 - me.pts)}); puan kaybı elenmeye götürür.` };
+  if (me.rank >= 17 && me.rank <= 24 && me.pts - p25 <= 2) return { need: true, t: `${name} play-off hattının hemen üstünde (25. sıra ile fark: ${pu(me.pts - p25)}).` };
+  if (me.rank >= 9 && me.rank <= 14 && p8 - me.pts <= 2) return { need: true, t: `${name} ilk 8'in kapısında (8. sıra ile fark: ${pu(p8 - me.pts)}).` };
+  if (me.rank <= 8 && me.pts - p9 >= 4) return { rahat: true, t: `${name} ilk 8'de rahat (9. sıranın ${me.pts - p9} puan önünde).` };
+  return null;
+}
+const pc = x => '%' + Math.round(x * 100);
+const fairOdd = p => L((1 / p).toFixed(2));
+for (const fx of allFixtures) {
+  const t = +new Date(fx.date);
+  const m = { home: { id: fx.home.id, name: fx.home.n }, away: { id: fx.away.id, name: fx.away.n }, t };
+  const f = features(m, fx.pr, idx, nextOf, h2hOf);
+  // aralarındaki maçlar (ev sahibi takımın gözünden)
+  const hm = h2hOf(fx.home.id, fx.away.id, t, 8);
+  const rec = list => { const o = { n: list.length, w: 0, d: 0, l: 0, gf: 0, ga: 0 }; for (const e of list) { const hs = e.home.id === fx.home.id ? e.home.score : e.away.score, as = e.home.id === fx.home.id ? e.away.score : e.home.score; o.gf += hs; o.ga += as; if (hs > as) o.w++; else if (hs === as) o.d++; else o.l++; } return o; };
+  fx.h2h = { list: hm.map(e => ({ d: e.date, c: e.lg, hid: e.home.id, hn: e.home.name, an: e.away.name, hs: e.home.score, as: e.away.score })), all: rec(hm), here: rec(hm.filter(e => e.home.id === fx.home.id)), there: rec(hm.filter(e => e.home.id !== fx.home.id)),
+    o25: hm.length ? r2(share(hm, e => e.home.score + e.away.score > 2.5)) : null, btts: hm.length ? r2(share(hm, e => e.home.score > 0 && e.away.score > 0)) : null };
+  // piyasa: para akışı + oran hareketi
+  const pm = paraOf(fx, 'ms'), pa = paraOf(fx, 'au25');
+  if (pm || pa) fx.para = { ms: pm, au: pa && { o: [pa.o[0], pa.o[2]], n: [pa.n[0], pa.n[2]], v: [pa.v[0], pa.v[2]], tot: pa.tot, pct: [pa.pct[0], pa.pct[2]], at: pa.at } };
+
+  // sürpriz alarmı
+  const pS = pUpset(f), pX = fx.pr.msx * (1 - pS) / (1 - f.pDog), pF = 1 - pS - pX;
+  const clear = isClear(f);
+  const why = reasons(f); const dogKey = f.favHome ? 'a' : 'h', favKey = f.favHome ? 'h' : 'a';
+  const favEff = fx.eff[favKey], dogEff = fx.eff[dogKey];
+  const outs = k => fx.abs[k].filter(x => (x.k === 'sakat' || x.k === 'cezalı') && x.imp > 0.03).slice(0, 3).map(x => x.n).join(', ');
+  if (favEff <= 0.94) why.pro.push({ k: 'eksik', t: `${f.fav.name} eksik${outs(favKey) ? ' (' + outs(favKey) + ')' : ''}: gol beklentisi %${Math.round((1 - favEff) * 100)} düşürüldü.` });
+  if (dogEff <= 0.94) why.con.push({ k: 'eksik', t: `${f.dog.name} eksik${outs(dogKey) ? ' (' + outs(dogKey) + ')' : ''}: gol beklentisi %${Math.round((1 - dogEff) * 100)} düşürüldü.` });
+  const sd = stakes(fx.lg, f.dog.id, f.dog.name), sf = stakes(fx.lg, f.fav.id, f.fav.name);
+  if (sd?.need) why.pro.push({ k: 'puan', t: sd.t }); if (sf?.rahat) why.pro.push({ k: 'puan', t: sf.t }); if (sf?.need) why.con.push({ k: 'puan', t: sf.t });
+  if (pm && pm.tot >= 3000) {
+    const di = f.favHome ? 2 : 0, fi = f.favHome ? 0 : 2, imp = pm.n.map(o => o ? 1 / o : 0), si = imp[0] + imp[1] + imp[2] || 1;
+    if (pm.pct[di] - imp[di] / si >= 0.12) why.pro.push({ k: 'para', t: `Borsada eşleşen paranın ${pc(pm.pct[di])} kadarı ${f.dog.name} tarafında; oranın ima ettiği pay ${pc(imp[di] / si)}.` });
+    else if (pm.pct[fi] - imp[fi] / si >= 0.2) why.con.push({ k: 'para', t: `Borsada eşleşen paranın ${pc(pm.pct[fi])} kadarı ${f.fav.name} tarafında.` });
+  }
+  const lvl = clear ? lvlOf(pS) : 'dengeli';
+  const k = f.favHome ? 'ms2' : 'ms1', kDc = f.favHome ? 'csx2' : 'cs1x';
+  fx.sur = { lvl, dog: dogKey, pS: r3(pS), pNot: r3(1 - pF), pF: r3(pF), k, kDc, label: labelOf(k), labelDc: labelOf(kDc), pro: why.pro.map(x => x.t), con: why.con.slice(0, 3).map(x => x.t) };
+  // hüküm: kısa ve net
+  const one = why.pro[0]?.t, two = why.pro[1]?.t;
+  let h;
+  if (!clear) h = `Favori yok. ${f.fav.name} kâğıt üstünde yarım adım önde (${pc(f.pFav)}), ama maç sonucunda taraf tutmak yazı turadan farksız. Gol ve korner marketlerine bak.`;
+  else if (lvl === 'yüksek') h = `${f.fav.name} favori görünüyor (${pc(pF)}) ama bu maç tuzak. ${f.dog.name} kazanırsa şaşırmam: ihtimal ${pc(pS)}, adil oran ${fairOdd(pS)}.${one ? ' ' + one : ''}${two ? ' ' + two : ''}`;
+  else if (lvl === 'orta') h = `${f.fav.name} favori (${pc(pF)}), ama rahat bir maç değil. ${f.dog.name} için sürpriz ihtimali ${pc(pS)}.${one ? ' ' + one : ''}`;
+  else if (pF >= PMAXF) h = `${f.fav.name} net favori (${pc(pF)}). ${f.dog.name} için sayılar bir şey söylemiyor; sürpriz beklemiyorum. Ama adil oran ${fairOdd(pF)}: tek başına oynamaya değmez, handikaba ya da gol marketlerine bak.`;
+  else h = `${f.fav.name} favori (${pc(pF)}). Sürpriz ihtimali düşük (${pc(pS)}).${why.con[0] ? ' ' + why.con[0].t : ''}`;
+  fx.hukum = h;
+  if (lvl === 'yüksek') { // sürpriz seçimi öne çıkanlara eklenir ve canlı geçmişte notlanır
+    const pick = { t: 's', k, g: 'ms', label: labelOf(k), p: r3(pS), lift: 0, tag: 'sürpriz' };
+    fx.top = [...fx.top.filter(x => !(x.t === 's' && x.k === k)), pick];
+    const hh = history[fx.id]; if (hh && !hh.picks.some(x => x.tag === 'sürpriz')) hh.picks.push({ t: 's', k, label: pick.label, p: pick.p, tag: 'sürpriz' });
+  }
+  // canlı ekran için: maç başladıktan sonra fikstürden düşse de maç öncesi beklentiler saklanır
+  if (history[fx.id]) history[fx.id].live = { home: fx.home, away: fx.away, venue: fx.venue, m: fx.m, cnt: fx.cnt, pr: fx.pr };
+}
+const surprizler = allFixtures.filter(f => f.sur.lvl === 'yüksek' || f.sur.lvl === 'orta').sort((a, b) => (b.sur.lvl === 'yüksek') - (a.sur.lvl === 'yüksek') || b.sur.pS - a.sur.pS);
+
 // ---- kuponlar (farklı maçlardan, bağımsız kabul edilir) -------------------------
 allFixtures.sort((a, b) => a.date.localeCompare(b.date));
 const first = allFixtures.length ? +new Date(allFixtures[0].date) : NOW;
 const near = allFixtures.filter(f => +new Date(f.date) <= first + 4.5 * 86400e3);
-const legOf = (f, x) => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: x.label, p: x.p, t: x.t, k: x.k, g: x.g, tag: x.tag, st: x.st, dir: x.dir, line: x.line, kind: x.kind, side: x.side, pid: x.pid, q: x.q, mo: x.mo || null });
+const legOf = (f, x) => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: x.label, p: x.p, lift: x.lift, t: x.t, k: x.k, g: x.g, tag: x.tag, st: x.st, dir: x.dir, line: x.line, kind: x.kind, side: x.side, pid: x.pid, q: x.q, mo: x.mo || null });
 const pickFrom = (filter, sort) => {
   const per = [];
   for (const f of near) { const xs = f.top.filter(filter); if (xs.length) per.push(legOf(f, xs.sort(sort)[0])); }
   return per.sort((a, b) => b.p - a.p);
 };
 const byP = (a, b) => b.p - a.p;
-const mk = (id, name, desc, legs) => legs.length >= 2 ? { id, name, desc, legs, p: r3(legs.reduce((s, l) => s * l.p, 1)) } : null;
+const mk = (id, name, desc, legs, guven) => legs.length >= 2 ? { id, name, desc, guven, legs, p: r3(legs.reduce((s, l) => s * l.p, 1)) } : null;
 const strong = pickFrom(x => x.tag === 'güvenli', byP);
+const surLegs = surprizler.filter(f => near.includes(f)).map(f => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: f.sur.label, p: f.sur.pS, t: 's', k: f.sur.k, g: 'ms', tag: 'sürpriz' }));
+const riskLegs = pickFrom(x => x.tag === 'riskli', byP).sort((a, b) => b.lift - a.lift);
 const coupons = [
-  mk('ikili', 'Sağlam İkili', 'Olasılığı en yüksek iki seçim', strong.slice(0, 2)),
-  mk('uclu', 'Başkanın Üçlüsü', 'Olasılığı en yüksek üç seçim', strong.slice(0, 3)),
-  mk('dortlu', 'Dengeli Dörtlü', 'Maça özgü öne çıkan dört seçim, daha yüksek oran', pickFrom(x => x.tag === 'öne çıkan' && x.p >= 0.55, byP).slice(0, 4)),
-  mk('gol', 'Gol Kuponu', 'Alt/üst ve karşılıklı gol seçimleri', pickFrom(x => ['au', 'kg', 'evau', 'depau'].includes(x.g), byP).slice(0, 3)),
-  mk('yari', 'İlk Yarı Kuponu', 'İlk yarı ve yarı marketleri', pickFrom(x => ['iy', 'iyau', '2y', '2yau', 'cokgol', 'iyms', 'yarigol', 'iykg'].includes(x.g), byP).slice(0, 3)),
-  mk('oyuncu', 'Oyuncu Kuponu', 'Oyuncu şut ve gol katkısı seçimleri', pickFrom(x => x.t === 'p', byP).slice(0, 3)),
-  mk('golcu', 'Golcü Kuponu', 'Gol atma olasılığı en yüksek üç oyuncu', near.filter(f => f.scorer).map(f => legOf(f, f.scorer)).sort(byP).slice(0, 3)),
-  mk('kornerkart', 'Korner – Kart Kuponu', 'Korner ve kart çizgileri', pickFrom(x => x.t === 'c', byP).slice(0, 3)),
+  mk('kasa', 'Kasa Kuponu', 'En güvenilir iki seçim. Tek tek oranlar 1,35 ve üstü; 1,20’lik seçim yok.', strong.slice(0, 2), 'yüksek'),
+  mk('uclu', 'Başkanın Üçlüsü', 'En güvenilir üç seçim', strong.slice(0, 3), 'yüksek'),
+  mk('gol', 'Gol Kuponu', 'Alt/üst ve karşılıklı gol seçimleri', pickFrom(x => ['au', 'kg', 'evau', 'depau'].includes(x.g) && x.tag !== 'riskli', byP).slice(0, 3), 'orta'),
+  mk('yari', 'İlk Yarı Kuponu', 'İlk yarı ve yarı marketleri', pickFrom(x => ['iy', 'iyau', '2y', '2yau', 'cokgol', 'iyms', 'yarigol', 'iykg'].includes(x.g) && x.tag !== 'riskli', byP).slice(0, 3), 'orta'),
+  mk('kornerkart', 'Korner – Kart Kuponu', 'Korner ve kart çizgileri', pickFrom(x => x.t === 'c', byP).slice(0, 3), 'orta'),
+  mk('oyuncu', 'Oyuncu Kuponu', 'Oyuncu şut ve gol katkısı seçimleri', pickFrom(x => x.t === 'p', byP).slice(0, 3), 'orta'),
+  mk('dortlu', 'Dengeli Dörtlü', 'Maça özgü öne çıkan dört seçim, daha yüksek oran', pickFrom(x => x.tag === 'öne çıkan' && x.p >= 0.5, byP).slice(0, 4), 'düşük'),
+  mk('golcu', 'Golcü Kuponu', 'Gol atma olasılığı en yüksek üç oyuncu', near.filter(f => f.scorer).map(f => legOf(f, f.scorer)).sort(byP).slice(0, 3), 'düşük'),
+  mk('riskli', 'Riskli İkili', 'Yüksek oranlı iki seçim. Tutma ihtimali düşük, getirisi yüksek.', riskLegs.slice(0, 2), 'düşük'),
+  mk('surpriz', 'Sürpriz Kuponu', 'Sürpriz alarmı verilen maçlarda favoriye karşı', surLegs.slice(0, 3), 'düşük'),
+  mk('yuksek', 'Yüksek Oran', 'Üç riskli seçim birden. Kasanın küçük bir kısmıyla denenir.', riskLegs.slice(0, 3), 'düşük'),
 ].filter(Boolean);
-// sürpriz: maç sonucu tarafında modelin piyasadan/tabandan ayrıştığı orta-düşük olasılıklar
-{
-  const sur = [];
-  for (const f of near) {
-    const o = [['ms1', f.pr.ms1], ['msx', f.pr.msx], ['ms2', f.pr.ms2]].filter(x => x[1] >= 0.3 && x[1] <= 0.5).sort((a, b) => b[1] - a[1])[0];
-    if (o) sur.push({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, label: labelOf(o[0]), p: o[1], t: 's', k: o[0], g: 'ms' });
-  }
-  const c3 = mk('surpriz', 'Sürpriz Kupon', 'Düşük olasılık, yüksek oran: üç maç sonucu', sur.sort(byP).slice(0, 3));
-  if (c3) coupons.push(c3);
-}
-const bankolar = strong.filter(l => l.p >= 0.7).slice(0, 8);
+const bankolar = strong.filter(l => l.p >= 0.62).slice(0, 8);
 const macIci = near.flatMap(f => f.smc.slice(0, 1).map(s => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, legs: s.legs, p: s.p }))).sort(byP).slice(0, 8);
 
 // ---- tahmin geçmişini notla ---------------------------------------------------
@@ -414,6 +568,8 @@ graded.sort((a, b) => b.date.localeCompare(a.date));
 const gp = graded.flatMap(h => h.picks.filter(p => p.won != null));
 const gecmis = { n: graded.length, picks: gp.length, won: gp.filter(p => p.won).length, expected: r2(gp.reduce((s, p) => s + p.p, 0)), list: graded.slice(0, 80) };
 await writeFile(path.join(ROOT, 'cache', 'history.json'), JSON.stringify(history));
+// başlamış ama fikstürden düşmüş maçlar (canlı ekran için maç öncesi beklentiler)
+const canli = Object.values(history).filter(h => h.live && !finishedById.has(h.id) && NOW - +new Date(h.date) < 3.5 * 3600e3 && !allFixtures.some(f => f.id === h.id)).map(h => ({ id: h.id, lg: h.lg, date: h.date, ...h.live }));
 
 // ---- karne (geriye dönük test) -------------------------------------------------
 const tot = score(allRows, sel);
@@ -426,7 +582,7 @@ console.log(karne.bins.map(b => `${b.lo}-${b.lo + 10}: tahmin ${(b.pred * 100).t
 
 meta.counts.fixtures = allFixtures.length;
 await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta));
-await writeFile(path.join(OUT, 'fikstur.json'), JSON.stringify({ at: meta.updatedAt, fixtures: allFixtures, bankolar, coupons, macIci }));
+await writeFile(path.join(OUT, 'fikstur.json'), JSON.stringify({ at: meta.updatedAt, fixtures: allFixtures, bankolar, coupons, macIci, canli, surprizler: surprizler.slice(0, 10).map(f => ({ fid: f.id, match: `${f.home.n} – ${f.away.n}`, date: f.date, lg: f.lg, lvl: f.sur.lvl, label: f.sur.label, k: f.sur.k, p: f.sur.pS, why: f.sur.pro[0] || null })) }));
 await writeFile(path.join(OUT, 'karne.json'), JSON.stringify(karne));
 await writeFile(path.join(OUT, 'gecmis.json'), JSON.stringify(gecmis));
 console.log(`Yazıldı: ${allFixtures.length} maç tahmini, ${coupons.length} kupon, ${bankolar.length} banko, geçmiş ${gecmis.n} maç`);

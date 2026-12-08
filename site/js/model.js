@@ -3,7 +3,7 @@
 // Maç; ilk yarı ve ikinci yarı ev/deplasman golleri olarak 4 boyutlu bir dağılıma açılır,
 // bütün skor tabanlı marketler ve aynı maç kombineleri bu tek dağılımdan hesaplanır.
 
-export const PARAMS = { halfLife: 270, prior: 4, blend: 0.6, rho: -0.05, G: 6 };
+export const PARAMS = { halfLife: 270, prior: 4, blend: 0.6, rho: -0.05, G: 6, gamma: 1.3 };
 
 const DAY = 86400e3;
 
@@ -87,9 +87,13 @@ export const rate = (fit, h, a) => ({
   a: fit.A * (fit.att[a] ?? 1) * (fit.def[h] ?? 1),
 });
 
-export function predictGoals(fit, h, a) {
+export function predictGoals(fit, h, a, P = PARAMS) {
   const r = rate(fit.goals, h, a);
   const s = ((fit.half[h] ?? fit.s) + (fit.half[a] ?? fit.s)) / 2;
+  // keskinlik: iki takım arasındaki güç farkı (genel ev avantajı hariç) gamma ile büyütülür;
+  // küçültme (prior) farkları bastırdığı için geriye dönük testte ayarlanır
+  const g = (P.gamma ?? 1) - 1;
+  if (g) { const k = Math.exp(g * (Math.log(r.h / r.a) - Math.log(fit.goals.H / fit.goals.A)) / 2); r.h *= k; r.a /= k; }
   return { lh: Math.min(4.5, Math.max(0.15, r.h)), la: Math.min(4.5, Math.max(0.15, r.a)), s };
 }
 
