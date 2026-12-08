@@ -258,10 +258,13 @@ const GENEL = { lh: 1.45, la: 1.2, s: 0.44, sot: { h: 4.6, a: 3.9 }, cor: { h: 5
 // ESPN günü ABD doğu saatine göre keser; gece yarısı civarında Türkiye günü ile ikisi birden sorulur
 const gunStr = tz => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/-/g, '');
 let canliVeri = null, canliT = null, canliAt = 0;
+const ESPN = ['site.web.api.espn.com', 'site.api.espn.com']; let espnI = 0;
 async function canliCek() {
   const gunler = [...new Set([gunStr('America/New_York'), gunStr(TZ)])];
   const is = Object.keys(LG).flatMap(id => gunler.map(g => [id, g]));
-  const rs = await Promise.allSettled(is.map(([id, g]) => fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${g}`).then(r => r.ok ? r.json() : Promise.reject(r.status))));
+  // bazı reklam engelleyiciler site.api adresini keser; aynı veriyi veren ikinci adres yedek olarak denenir
+  const al = async (id, g) => { let son; for (const i of [espnI, 1 - espnI]) { try { const r = await fetch(`https://${ESPN[i]}/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${g}`); if (r.ok) { espnI = i; return await r.json(); } son = r.status; } catch (e) { son = e; } } throw son; };
+  const rs = await Promise.allSettled(is.map(([id, g]) => al(id, g)));
   const out = [], seen = new Set(); let ok = 0;
   rs.forEach((r, i) => { if (r.status !== 'fulfilled') return; ok++; for (const e of r.value.events || []) { if (seen.has(e.id)) continue; seen.add(e.id); try { out.push({ lg: is[i][0], ...parseEvent(e) }); } catch { /* bozuk kayıt */ } } });
   if (!ok) throw new Error('canlı veri');
