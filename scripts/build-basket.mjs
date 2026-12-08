@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { BASKET } from './config.mjs';
+import { onerilerB } from '../site/js/canli-b.js';
 import { BP, fitB, predictB, pWin, marketsB, gradeB, backtestB, slopeB, scoreB } from './basket.mjs';
 
 const r1 = x => x == null ? null : Math.round(x * 10) / 10;
@@ -12,6 +13,7 @@ const pc = x => '%' + Math.round(x * 100);
 const sgn = x => (x > 0 ? '+' : x < 0 ? '−' : '') + L(Math.abs(x));
 
 export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
+  const canli = {};
   const fixtures = [], finished = new Map(), karne = { leagues: [], bins: {}, lad: { h: { n: 0, exp: 0, hit: 0 }, t: { n: 0, exp: 0, hit: 0 } } };
   for (const lg of BASKET) {
     const file = path.join(ROOT, 'cache', `b.${lg.id}.json`); if (!existsSync(file)) continue;
@@ -28,6 +30,17 @@ export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
     const fM = bt.length >= 40 ? Math.max(1, Math.min(1.35, sc.sdM / fit.sm)) : 1.05, fT = bt.length >= 40 ? Math.max(1, Math.min(1.35, sc.sdT / fit.st)) : 1.05;
     const sc2 = scoreB(bt, k, { bm: biasM, bt: biasT, fm: fM, ft: fT }); // düzeltmelerden sonra çizgi merdiveni
     sc.lad = sc2.lad; sc.maeT = sc2.maeT;
+    // maç içi model: 1., 2. ve 3. çeyrek sonundaki skorla yeniden oynatılır
+    for (const r of bt) {
+      const q = r.g.q; if (!q || q.length < 4) continue;
+      const pre = { m: r.ha + k * (r.p.m - r.ha) + biasM, t: r.p.t + biasT, sm: r.p.sm * fM, st: r.p.st * fT }, fin = { h: r.g.home.score, a: r.g.away.score };
+      let h = 0, a = 0;
+      for (let i = 0; i < 3; i++) {
+        h += q[i][0]; a += q[i][1];
+        const o = onerilerB(pre, { h: { score: h }, a: { score: a }, rem: (3 - i) / 4, reg: 1 });
+        for (const [t, xs] of Object.entries(o.tiers)) for (const x of xs) { const c = (canli[t] ||= { n: 0, exp: 0, hit: 0 }); c.n++; c.exp += x.p; c.hit += x.chk(fin) ? 1 : 0; }
+      }
+    }
     fit.sm *= fM; fit.sm1 *= fM; fit.st *= fT; fit.st1 *= fT; fit.sh *= (fM + fT) / 2;
     const ok = bt.length >= 40 && sc.ll < sc.llBase; // model yazı-turayı geçiyor mu
     karne.leagues.push({ id: lg.id, name: lg.name, n: sc.n, acc: r3(sc.acc), ll: r3(sc.ll), llBase: r3(sc.llBase), maeM: r1(sc.maeM), maeT: r1(sc.maeT), ok,
@@ -97,7 +110,7 @@ export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
         h2h: prev.map(g => ({ d: g.date, hn: g.home.name, an: g.away.name, hs: g.home.score, as: g.away.score })),
       };
       fixtures.push(fx); nfx++;
-      history[f.id] = { id: f.id, sp: 'b', lg: lg.id, date: f.date, h: H.name, a: A.name, hid: H.id, aid: A.id, at: new Date(NOW).toISOString(), pr: fx.pr, picks: top.slice(0, 4).map(x => ({ t: 'b', k: x.k, label: x.label, p: x.p, tag: x.tag })) };
+      history[f.id] = { id: f.id, sp: 'b', lg: lg.id, date: f.date, h: H.name, a: A.name, hid: H.id, aid: A.id, at: new Date(NOW).toISOString(), pr: fx.pr, live: { sp: 'b', home: fx.home, away: fx.away, venue: fx.venue, b: fx.b, pr: fx.pr }, picks: top.slice(0, 4).map(x => ({ t: 'b', k: x.k, label: x.label, p: x.p, tag: x.tag })) };
     }
 
     // lig ve takım dosyaları
@@ -112,9 +125,11 @@ export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
       await writeFile(path.join(OUT, 'takim', `${t.id}.json`), JSON.stringify({ id: t.id, n: t.name, logo: t.logo, lg: lg.id, sp: 'b', st: d.st, agg: d.agg, aggH: d.aggH, aggA: d.aggA, rows: d.rows, next, off: r1(fit.off[t.id]), def: r1(fit.def[t.id] == null ? null : -fit.def[t.id]) }));
     }
     meta.counts.matches += games.length; meta.counts.teams += big ? table.length : c.teams.length;
-    meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, sp: 'b', teams: (big ? table.map(s => ({ id: s.id, n: s.n, logo: s.logo })) : c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo }))).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: nfx, fetchedAt: c.fetchedAt });
+    meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, sp: 'b', espn: lg.espn, groups: lg.groups, q: lg.id === 'nba' ? 12 : 10, c365: lg.c365, avg: { pts: r1(fit.mu), H: r1(fit.H), sm: r1(fit.sm), st: r1(fit.st) }, teams: (big ? table.map(s => ({ id: s.id, n: s.n, logo: s.logo })) : c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo }))).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: nfx, fetchedAt: c.fetchedAt });
   }
   karne.bins = Object.entries(karne.bins).map(([b, v]) => ({ lo: b * 10, n: v.n, pred: r3(v.sp / v.n), hit: r3(v.hit / v.n) })).sort((a, b) => a.lo - b.lo);
   delete karne.lad;
+  karne.canli = ['yüksek', 'orta', 'düşük'].filter(t => canli[t]).map(t => ({ k: t, n: canli[t].n, exp: r3(canli[t].exp / canli[t].n), hit: r3(canli[t].hit / canli[t].n) }));
+  console.log('Basketbol maç içi:', karne.canli.map(t => `${t.k}: ${t.n} öneri, beklenen %${(t.exp * 100).toFixed(1)} → gerçek %${(t.hit * 100).toFixed(1)}`).join(' | '));
   return { fixtures, finished, karne, grade: gradeB };
 }

@@ -12,24 +12,24 @@ export const LEAGUES = [
 // Bu liglerde korner, kart, şut ve oyuncu verisi yoktur; model yalnızca gol marketlerini hesaplar.
 const tercera = Array.from({ length: 18 }, (_, i) => `football/spain/tercera-rfef-group-${i + 1}`);
 export const SKOR = [
-  { id: 'genc.uefa', name: 'UEFA Gençlik Ligi', country: 'Avrupa', short: 'GNÇ', fs: ['football/europe/uefa-youth-league'] },
+  { id: 'genc.uefa', name: 'UEFA Gençlik Ligi', country: 'Avrupa', short: 'GNÇ', fs: ['football/europe/uefa-youth-league'], c365: [6297] },
   { id: 'eng.pdl', name: 'İngiltere Profesyonel Gelişim Ligi', country: 'İngiltere', short: 'PDL', fs: ['football/england/professional-development-league'] },
-  { id: 'por.u23', name: 'Portekiz Liga Next Gen U23', country: 'Portekiz', short: 'U23', fs: ['football/portugal/liga-revelacao-u23'] },
+  { id: 'por.u23', name: 'Portekiz Liga Next Gen U23', country: 'Portekiz', short: 'U23', fs: ['football/portugal/liga-revelacao-u23'], c365: [7260] },
   { id: 'esp.5', name: 'İspanya Tercera Federación', country: 'İspanya', short: '3F', fs: tercera, prev: false, grp: true },
-  { id: 'mne.1', name: 'Karadağ 1. CFL', country: 'Karadağ', short: 'KRD', fs: ['football/montenegro/prva-crnogorska-liga'] },
-  { id: 'ksa.2', name: 'Suudi Arabistan 1. Lig', country: 'Suudi Arabistan', short: 'SUU', fs: ['football/saudi-arabia/division-1'] },
-  { id: 'lbn.1', name: 'Lübnan Premier Lig', country: 'Lübnan', short: 'LÜB', fs: ['football/lebanon/premier-league'] },
-  { id: 'uga.1', name: 'Uganda Premier Lig', country: 'Uganda', short: 'UGA', fs: ['football/uganda/premier-league'] },
-  { id: 'idn.1', name: 'Endonezya Süper Lig', country: 'Endonezya', short: 'END', fs: ['football/indonesia/super-league'] },
-  { id: 'jam.1', name: 'Jamaika Premier Lig', country: 'Jamaika', short: 'JAM', fs: ['football/jamaica/premier-league'] },
+  { id: 'mne.1', name: 'Karadağ 1. CFL', country: 'Karadağ', short: 'KRD', fs: ['football/montenegro/prva-crnogorska-liga'], c365: [5565] },
+  { id: 'ksa.2', name: 'Suudi Arabistan 1. Lig', country: 'Suudi Arabistan', short: 'SUU', fs: ['football/saudi-arabia/division-1'], c365: [5502] },
+  { id: 'lbn.1', name: 'Lübnan Premier Lig', country: 'Lübnan', short: 'LÜB', fs: ['football/lebanon/premier-league'], c365: [566] },
+  { id: 'uga.1', name: 'Uganda Premier Lig', country: 'Uganda', short: 'UGA', fs: ['football/uganda/premier-league'], c365: [6995] },
+  { id: 'idn.1', name: 'Endonezya Süper Lig', country: 'Endonezya', short: 'END', fs: ['football/indonesia/super-league'], c365: [5431] },
+  { id: 'jam.1', name: 'Jamaika Premier Lig', country: 'Jamaika', short: 'JAM', fs: ['football/jamaica/premier-league'], c365: [5798] },
 ].map(l => ({ ...l, lite: true }));
 
 // Basketbol: skor ve çeyrek skorları. NBA ve NCAA ESPN'den, diğerleri Flashscore'dan.
 export const BASKET = [
   { id: 'nba', name: 'NBA', country: 'ABD', short: 'NBA', espn: 'nba', start: '10-15', P: { prior: 7 } },
   { id: 'ncaaw', name: 'NCAA Kadınlar', country: 'ABD', short: 'NCAA', espn: 'womens-college-basketball', groups: 50, start: '11-01', minPrior: 300, P: { prior: 1.5, H: 5.5 } }, // ev avantajı sabit: güçlü takımlar zayıfları evinde ağırladığı için veriden ölçülemiyor
-  { id: 'arg.lnb', name: 'Arjantin LNB', country: 'Arjantin', short: 'ARJ', fs: ['basketball/argentina/liga-a'], P: { prevW: 0.6 } },
-  { id: 'uru.lub', name: 'Uruguay Basketbol Ligi', country: 'Uruguay', short: 'URU', fs: ['basketball/uruguay/liga-uruguaya'], P: { prevW: 0.6, halfLife: 120 } },
+  { id: 'arg.lnb', name: 'Arjantin LNB', country: 'Arjantin', short: 'ARJ', fs: ['basketball/argentina/liga-a'], c365: [403], P: { prevW: 0.6 } },
+  { id: 'uru.lub', name: 'Uruguay Basketbol Ligi', country: 'Uruguay', short: 'URU', fs: ['basketball/uruguay/liga-uruguaya'], c365: [5470], P: { prevW: 0.6, halfLife: 120 } },
 ].map(l => ({ ...l, sp: 'b' }));
 export const BASKET_DAYS = 3;      // basketbolda kaç gün ilerideki maçlar tahminlenir
 

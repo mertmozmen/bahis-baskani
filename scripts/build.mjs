@@ -336,7 +336,7 @@ async function runComp(lg, c, o) {
       att: r2(fit.goals.att[t.id]), def: r2(fit.goals.def[t.id]),
     }));
   }
-  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, euro: !!lg.euro, lite: lite || undefined, ok: !weak, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
+  meta.leagues.push({ id: lg.id, name: lg.name, country: lg.country, short: lg.short, euro: !!lg.euro, lite: lite || undefined, c365: lg.c365, ok: !weak, teams: c.teams.map(t => ({ id: t.id, n: t.name, logo: t.logo })).sort((a, b) => a.n.localeCompare(b.n, 'tr')), fixtures: fixturesOut.length, absAt: c.absencesAt, fetchedAt: c.fetchedAt });
 }
 
 for (const lg of LEAGUES) {
@@ -595,7 +595,7 @@ const gp = graded.flatMap(h => h.picks.filter(p => p.won != null));
 const gecmis = { n: graded.length, picks: gp.length, won: gp.filter(p => p.won).length, expected: r2(gp.reduce((s, p) => s + p.p, 0)), list: graded.slice(0, 80) };
 await writeFile(path.join(ROOT, 'cache', 'history.json'), JSON.stringify(history));
 // başlamış ama fikstürden düşmüş maçlar (canlı ekran için maç öncesi beklentiler)
-const canli = Object.values(history).filter(h => h.live && !finishedById.has(h.id) && NOW - +new Date(h.date) < 3.5 * 3600e3 && !allFixtures.some(f => f.id === h.id)).map(h => ({ id: h.id, lg: h.lg, date: h.date, ...h.live }));
+const canli = Object.values(history).filter(h => h.live && !finishedById.has(h.id) && !basket.finished.has(h.id) && NOW - +new Date(h.date) < 3.5 * 3600e3 && !allFixtures.some(f => f.id === h.id)).map(h => ({ id: h.id, lg: h.lg, date: h.date, ...h.live }));
 
 // ---- karne (geriye dönük test) -------------------------------------------------
 const tot = score(allRows, sel);
