@@ -45,10 +45,14 @@ jobs:
       - name: Tahminleri ve site verisini üret
         run: node scripts/build.mjs
 
+      - name: ESPN logolarını siteye al (a.espncdn.com Türkiye'de bazı ağlarda açılmıyor)
+        run: node scripts/logolar.mjs || echo "::warning::Logolar alınamadı; ESPN adresleriyle devam ediliyor."
+
       - name: Önbelleği "veri" dalına yaz (tek commit, geçmiş birikmez)
         run: |
           tmp=$(mktemp -d)
           cp cache/*.json "$tmp"/
+          if [ -d cache/logo ]; then cp -r cache/logo "$tmp"/; fi
           cd "$tmp"
           git init -q -b veri
           git add .
