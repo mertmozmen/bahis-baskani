@@ -124,6 +124,76 @@ const fSaatNo = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit'
 const geceMi = f => +fSaatNo.format(new Date(f.date)) < 8;
 const katUygun = (f, k) => k === 'hepsi' || (k === 'gece' ? geceMi(f) : k === 'basket' ? basket(f) : !basket(f));
 const KATLAR = [['hepsi', 'Tümü'], ['gece', 'Gece maçları'], ['futbol', 'Futbol'], ['basket', 'Basketbol']];
+// ---- günün popüler maçları ------------------------------------------------------------
+// İlgi puanı: Betfair borsasında maç sonucuna eşleşen para (asıl ölçü), ligin ağırlığı,
+// Türk takımı, büyük dört kulüp ve iki zirve takımının karşılaşması. Hacmi olmayan maça
+// aynı ligin o günkü hacimlerinden ihtiyatlı bir tahmin verilir.
+const LIG_AGIRLIK = { 'uefa.champions': 24, 'eng.1': 20, 'esp.1': 18, 'tur.1': 18, nba: 18, 'ita.1': 16, 'uefa.europa': 12, 'uefa.europa.conf': 6, 'ita.2': 3 };
+const ZIRVE_LIG = new Set(['eng.1', 'esp.1', 'ita.1', 'tur.1', 'nba']);
+const BUYUK_DORT = /galatasaray|fenerbah|beşiktaş|besiktas|trabzonspor/i;
+const SIMDI_BITMIS = f => Date.now() - +new Date(f.date) > (basket(f) ? 3 : 2.25) * 3600e3; // büyük ihtimalle bitti
+let popId = new Map(); // maç kimliği → sıra
+function trTakimlar() { return new Set((LIG['tur.1']?.teams || []).map(t => String(t.id))); }
+function populerMaclar(fixtures, adet = 6) {
+  // Türkiye günü: bugünün maçları ve sabah 08:00'e kadarki gece maçları (NBA dahil)
+  const gun = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+  const gunSonu = Date.parse(`${gun}T08:00:00+03:00`) + 864e5;
+  let aday = fixtures.filter(f => !SIMDI_BITMIS(f) && +new Date(f.date) < gunSonu);
+  if (aday.length < 4) aday = fixtures.filter(f => !SIMDI_BITMIS(f) && +new Date(f.date) < Date.now() + 36 * 3600e3);
+  const trSet = trTakimlar(), hacim = f => f.para?.ms?.tot || 0;
+  const ligHacim = new Map();
+  for (const f of aday) if (hacim(f)) { if (!ligHacim.has(f.lg)) ligHacim.set(f.lg, []); ligHacim.get(f.lg).push(hacim(f)); }
+  const medyan = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const puanli = aday.map(f => {
+    const neden = [], v = hacim(f), lite = !!LIG[f.lg]?.lite;
+    let p = (LIG_AGIRLIK[f.lg] ?? 0) - (lite ? 12 : 0);
+    if (v) { p += 10 * Math.log10(v); neden.push(['altin', `${para(v)} eşleşti`]); }
+    else if (basket(f)) { if (f.lg === 'nba') p += 30 + (f.rank?.h && f.rank?.a ? Math.max(0, 30 - (f.rank.h + f.rank.a) / 2) / 3 : 0); } // NBA'de hacim yok: güçlü takımların maçı öne
+    else if (ligHacim.has(f.lg)) p += 10 * Math.log10(medyan(ligHacim.get(f.lg)) * 0.5);
+    else if (LIG_AGIRLIK[f.lg]) p += 25;
+    const trVar = [f.home, f.away].some(t => trSet.has(String(t.id)));
+    if (trVar && f.lg !== 'tur.1') { p += 16; neden.push(['kirmizi', 'Türk takımı']); }
+    if ([f.home, f.away].some(t => BUYUK_DORT.test(t.n))) { p += 10; if (f.lg === 'tur.1') neden.push(['kirmizi', 'Büyük maç']); }
+    const zirve = basket(f) ? 8 : 4;
+    if (ZIRVE_LIG.has(f.lg) && f.rank?.h && f.rank?.a && f.rank.h <= zirve && f.rank.a <= zirve) { p += 8; neden.push(['yesil', 'Zirve maçı']); }
+    if (f.sur?.lvl === 'yüksek') { p += 3; neden.push(['kirmizi', 'Sürpriz alarmı']); }
+    return { f, p, neden };
+  }).filter(x => x.p >= 40).sort((a, b) => b.p - a.p);
+  // aynı ligden en çok dört maç: vitrin tek lige kalmasın
+  const say = new Map(), sec = [];
+  for (const x of puanli) { const n = say.get(x.f.lg) || 0; if (n >= 4) continue; say.set(x.f.lg, n + 1); sec.push(x); if (sec.length === adet) break; }
+  popId = new Map(sec.map((x, i) => [x.f.id, i + 1]));
+  return sec;
+}
+function popKart({ f, neden }, sira) {
+  const b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg), x = f.top[0];
+  const cubuk = b
+    ? `<div class="cubuk" role="img" aria-label="Kazanma olasılıkları: ${esc(f.home.n)} ${pct(f.pr.ms1)}, ${esc(f.away.n)} ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>`
+    : `<div class="cubuk" role="img" aria-label="Maç sonucu olasılıkları: ev ${pct(f.pr.ms1)}, beraberlik ${pct(f.pr.msx)}, deplasman ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="cx" style="flex:${f.pr.msx}">${pct(f.pr.msx)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>`;
+  let alt;
+  if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
+  else if (x) { const pl = pickPayload(f, x); alt = `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }
+  else alt = '';
+  return `<article class="kart pop${sira === 1 ? ' bir' : ''}">
+    <a class="pop-link" href="#/mac/${f.id}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
+      <div class="pop-ust"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="etiket lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      <div class="pop-tk">
+        <div>${arma(f.home)}<span class="ad">${esc(f.home.n)}</span></div>
+        <div>${arma(f.away)}<span class="ad">${esc(f.away.n)}</span></div>
+      </div>
+      ${cubuk}
+      ${neden.length ? `<div class="pop-neden">${neden.slice(0, 2).map(([c, t]) => `<span class="etiket ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
+    </a>
+    <div class="pop-alt">${alt}<a href="#/mac/${f.id}">Analiz ›</a></div>
+  </article>`;
+}
+function populerHtml(fixtures) {
+  const xs = populerMaclar(fixtures);
+  if (xs.length < 3) return '';
+  return `<section class="bolum populer"><div class="bolum-bas"><h2>Günün popüler maçları</h2><span class="soluk">En çok para ve ilgi görenler</span></div>
+    <div class="pop-izgara">${xs.map((x, i) => popKart(x, i + 1)).join('')}</div></section>`;
+}
+
 function macKart(f) {
   const xs = f.top.slice(0, 3), b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg);
   const bek = b ? [tr(f.b.eh, 1), tr(f.b.ea, 1), 'Beklenen sayı'] : [tr(f.m.lh), tr(f.m.la), 'Beklenen gol'];
@@ -137,7 +207,7 @@ function macKart(f) {
   const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
   return `<article class="kart mk">
     <a href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
-      <div class="mk-ust"><span class="etiket lig">${esc(lgAd(f.lg))}</span>${f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      <div class="mk-ust"><span class="etiket lig">${esc(lgAd(f.lg))}</span>${popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : ''}${f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       <div class="takimlar">
         <div class="tk">${arma(f.home)}<span class="ad">${esc(f.home.n)}</span>${formHtml(f.form.h)}<span class="xg" title="${bek[2]}">${bek[0]}</span></div>
         <div class="tk">${arma(f.away)}<span class="ad">${esc(f.away.n)}</span>${formHtml(f.form.a)}<span class="xg" title="${bek[2]}">${bek[1]}</span></div>
@@ -178,7 +248,8 @@ async function pageHome() {
         <div class="sayi"><b>${meta.counts.players.toLocaleString('tr-TR')}</b><span>oyuncu</span></div>
       </div>
     </section>
-    <div style="margin-top:12px">${anGiris}</div>
+    ${populerHtml(d.fixtures)}
+    <div style="margin-top:14px">${anGiris}</div>
     ${d.bankolar.length ? `<section class="bolum"><div class="bolum-bas"><h2>En güvenilir seçimler</h2><a class="soluk" href="#/kuponlar">Hazır kuponlar ›</a></div>
       <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const pl = pickPayload(f, l); return `<div class="kart banko"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     ${(d.surprizler || []).length ? `<section class="bolum"><div class="bolum-bas"><h2>Sürpriz adayları</h2><a class="soluk" href="#/karne">Sürpriz karnesi ›</a></div>

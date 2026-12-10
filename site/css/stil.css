@@ -393,3 +393,32 @@ tbody tr[data-git] { cursor: pointer; } tbody tr[data-git]:hover td { background
 .cs span:nth-child(2), .cs span:nth-child(4) { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; padding: 6px 0; }
 .maclar > * { min-width: 0; }
 .mk-ust .saat { flex: none; white-space: nowrap; }
+
+/* ---- günün popüler maçları ---- */
+.pop-izgara { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 10px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.pop-izgara::-webkit-scrollbar { display: none; }
+.pop { flex: 0 0 284px; scroll-snap-align: start; display: flex; flex-direction: column; padding: 14px; transition: border-color .15s; }
+.pop:hover { border-color: var(--cizgi2); }
+.pop.bir { border-color: rgba(233, 185, 73, .5); background: linear-gradient(160deg, rgba(233, 185, 73, .09) 0%, rgba(233, 185, 73, 0) 55%), var(--panel); }
+.pop.bir:hover { border-color: var(--altin); }
+.pop-link { display: flex; flex-direction: column; flex: 1; }
+.pop-ust { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--soluk); margin-bottom: 12px; }
+.pop-ust .etiket.lig { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pop-ust .saat { margin-left: auto; color: var(--yazi); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pop-sira { flex: none; min-width: 16px; font: 800 26px/.9 var(--baslik); font-stretch: 78%; color: var(--soluk2); font-variant-numeric: tabular-nums; }
+.pop.bir .pop-sira { color: var(--altin); }
+.pop-tk { display: grid; gap: 8px; }
+.pop-tk div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pop-tk .ad { font: 700 17px/1.2 var(--baslik); font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop .cubuk { margin: 14px 0 0; }
+.pop-neden { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pop-neden .etiket { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.pop-alt { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--cizgi); }
+.pop-alt .sc { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pop-alt > a:last-child { flex: none; color: var(--altin); font-weight: 600; font-size: 13px; min-height: 40px; display: inline-flex; align-items: center; padding-left: 8px; }
+@media (min-width: 600px) {
+  .pop-izgara { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; overflow: visible; }
+}
+@media (min-width: 900px) {
+  .pop-izgara { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
