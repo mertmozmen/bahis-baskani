@@ -601,3 +601,50 @@ th { font-size: 12px; }
   .karsi .orta .bek { font-size: 58px; }
 }
 @media (max-width: 380px) { .sayi { padding: 2px 10px; } .sayi b { font-size: 30px; } }
+
+/* ==== maç kutucuğu: karşılaşma + skorbord ============================================ */
+.mk { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.mk-link { display: block; padding: 14px 16px 0 18px; }
+.mk-ust { margin-bottom: 14px; }
+.mk-ust .lig { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--yazi2); }
+.mk-ust .etiket { flex: none; }
+
+/* karşılaşma: ev solda, deplasman sağda, ortada beklenen skor */
+.kt { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 6px; }
+.kt-t { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; text-align: center; }
+.arma.m { width: 44px; height: 44px; }
+.kt-t .ad { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.4em; font: 600 15px/1.2 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.kt-t .form { margin-top: -1px; }
+.kt-o { padding-top: 6px; text-align: center; }
+.kt-o b { display: block; font: 340 32px/1 var(--baslik); font-stretch: 70%; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--yazi); }
+.kt-o b i { margin: 0 3px; font-style: normal; color: var(--soluk2); }
+.kt-o small { display: block; margin-top: 6px; font-size: 11px; color: var(--soluk); white-space: nowrap; }
+
+/* skorbord: 1-X-2 sütunları, olasılık ve iddaa satırı */
+.sb { display: grid; grid-template-columns: 62px repeat(3, minmax(0, 1fr)); align-items: center; row-gap: 5px; margin-top: 14px; padding: 10px 12px 11px; border-radius: 12px; background: #0b150f; border: 1px solid var(--cizgi); }
+.sb.iki { grid-template-columns: 62px repeat(2, minmax(0, 1fr)); }
+.sb-b { font-size: 11.5px; color: var(--soluk); white-space: nowrap; }
+.sb-n { display: flex; align-items: center; justify-content: center; gap: 5px; font: 600 12px/1 var(--baslik); color: var(--soluk); }
+.sb-n::before { content: ''; width: 7px; height: 7px; border-radius: 2px; background: #2f4a39; }
+.sb-n.c1::before { background: var(--vurgu); } .sb-n.c2::before { background: #dbe6de; }
+.sb-y { text-align: center; font: 340 27px/1.05 var(--baslik); font-stretch: 70%; font-variant-numeric: tabular-nums; color: var(--soluk); }
+.sb-y.fav { color: var(--yazi); font-weight: 420; }
+.sb i.sb-i { text-align: center; font: 600 13px/1 var(--baslik); font-style: normal; font-variant-numeric: tabular-nums; color: var(--yazi2); }
+.sb i.deger { color: var(--yesil); }
+.sb-b.sb-i { color: var(--yesil); font-weight: 600; }
+.sb:not(.idd-var) .sb-i { display: none; }
+.sb-cubuk { grid-column: 2 / -1; display: flex; gap: 2px; height: 4px; margin-top: 5px; }
+.sb-cubuk span { min-width: 3px; border-radius: 2px; }
+.sb-cubuk .c1 { background: var(--vurgu); } .sb-cubuk .cx { background: #2f4a39; } .sb-cubuk .c2 { background: #dbe6de; }
+
+/* seçimler: düzenli liste */
+.mk .secimler { display: grid; gap: 6px; margin: 12px 0 12px; padding: 0 16px 0 18px; }
+.mk .sc { width: 100%; min-height: 42px; padding: 0 12px; justify-content: space-between; }
+.mk .sc-ad { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk .sc b { margin-left: auto; }
+.mk-alt { margin-top: auto; padding: 4px 16px 4px 18px; }
+
+/* vitrin kartı aynı parçaları kullanır */
+.pop .kt { margin-top: 2px; }
+.pop .sb { margin-top: 14px; }
+.pop-ust { margin-bottom: 14px; }

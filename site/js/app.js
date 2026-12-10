@@ -177,9 +177,6 @@ function populerMaclar(fixtures, adet = 6) {
 }
 function popKart({ f, neden }, sira) {
   const b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg), x = f.top[0];
-  const cubuk = b
-    ? `<div class="cubuk" role="img" aria-label="Kazanma olasılıkları: ${esc(f.home.n)} ${pct(f.pr.ms1)}, ${esc(f.away.n)} ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>`
-    : `<div class="cubuk" role="img" aria-label="Maç sonucu olasılıkları: ev ${pct(f.pr.ms1)}, beraberlik ${pct(f.pr.msx)}, deplasman ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="cx" style="flex:${f.pr.msx}">${pct(f.pr.msx)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>`;
   let alt;
   if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
   else if (x) { const pl = pickPayload(f, x); alt = `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }
@@ -187,12 +184,8 @@ function popKart({ f, neden }, sira) {
   return `<article class="kart pop${sira === 1 ? ' bir' : ''}" data-sp="${b ? "b" : "f"}">
     <a class="pop-link" href="#/mac/${f.id}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
       <div class="pop-ust"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="etiket lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
-      <div class="pop-tk">
-        <div>${arma(f.home)}<span class="ad">${esc(f.home.n)}</span></div>
-        <div>${arma(f.away)}<span class="ad">${esc(f.away.n)}</span></div>
-      </div>
-      ${cubuk}
-      <div class="idd-satir" data-idd="${f.id}"></div>
+      ${karsiHtml(f)}
+      ${skorbordHtml(f)}
       ${neden.length ? `<div class="pop-neden">${neden.slice(0, 2).map(([c, t]) => `<span class="etiket ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
     </a>
     <div class="pop-alt">${alt}<a href="#/mac/${f.id}">Analiz ›</a></div>
@@ -242,9 +235,13 @@ function iddaaDoldur(root = document) {
   }
   for (const el of root.querySelectorAll('[data-idd]:not([data-dolu])')) {
     const x = I.m[el.dataset.idd]; el.dataset.dolu = '1'; if (!x) continue;
-    const o = x.o, h = [['1', o.ms1], ['X', o.msx], ['2', o.ms2]].filter(([, v]) => v);
-    if (!h.length) continue;
-    el.innerHTML = `<span class="idd-k">iddaa</span>${h.map(([n, v]) => `<span>${n} <b>${tr(v)}</b></span>`).join('')}${x.cizgi?.t != null ? `<span>Toplam <b>${tr(x.cizgi.t, 1)}</b></span>` : ''}`;
+    let n = 0;
+    for (const h of el.querySelectorAll('[data-o]')) {
+      const v = x.o[h.dataset.o], p = +h.dataset.p; if (!v) continue;
+      h.textContent = tr(v); n++;
+      if (p > 0 && v * p > 1.03) { h.classList.add('deger'); h.title = 'iddaa oranı modelin adil oranından yüksek'; }
+    }
+    if (n) el.classList.add('idd-var');
   }
 }
 function iddaaBaslat() {
@@ -256,28 +253,38 @@ function iddaaBaslat() {
   });
 }
 
+// ---- maç kutucuğu ---------------------------------------------------------------------
+// Karşılaşma (ev solda, deplasman sağda, ortada beklenen skor) + skorbord: 1-X-2 sütunları,
+// bir satırda modelin olasılığı, altında iddaa oranı (oranlar gelince iddaaDoldur yazar).
+function karsiHtml(f) {
+  const b = basket(f);
+  const [h, a, n] = b ? [tr(f.b.eh, 0), tr(f.b.ea, 0), 'beklenen sayı'] : [tr(f.m.lh, 1), tr(f.m.la, 1), 'beklenen gol'];
+  const t = (x, fm, yan) => `<div class="kt-t ${yan}">${arma(x, 'm')}<span class="ad">${esc(x.n)}</span>${fm ? formHtml(fm) : ''}</div>`;
+  return `<div class="kt">${t(f.home, f.form?.h, 'ev')}<div class="kt-o"><b>${h}<i>–</i>${a}</b><small>${n}</small></div>${t(f.away, f.form?.a, 'dep')}</div>`;
+}
+function skorbordHtml(f) {
+  const b = basket(f), pr = f.pr;
+  const s = b ? [['1', 'ms1', pr.ms1, 'c1'], ['2', 'ms2', pr.ms2, 'c2']] : [['1', 'ms1', pr.ms1, 'c1'], ['X', 'msx', pr.msx, 'cx'], ['2', 'ms2', pr.ms2, 'c2']];
+  const enb = Math.max(...s.map(x => x[2] || 0));
+  const ack = b ? `Kazanma olasılıkları: ${esc(f.home.n)} ${pct(pr.ms1)}, ${esc(f.away.n)} ${pct(pr.ms2)}` : `Maç sonucu olasılıkları: ev ${pct(pr.ms1)}, beraberlik ${pct(pr.msx)}, deplasman ${pct(pr.ms2)}`;
+  return `<div class="sb${b ? ' iki' : ''}" data-idd="${f.id}" role="group" aria-label="${ack}">
+        <span class="sb-b"></span>${s.map(([n, , , c]) => `<span class="sb-n ${c}">${n}</span>`).join('')}
+        <span class="sb-b">Olasılık</span>${s.map(([, , p]) => `<b class="sb-y${p === enb ? ' fav' : ''}">${pct(p)}</b>`).join('')}
+        <span class="sb-b sb-i">iddaa</span>${s.map(([, k, p]) => `<i class="sb-i" data-o="${k}" data-p="${p}">–</i>`).join('')}
+        <div class="sb-cubuk" aria-hidden="true">${s.map(([, , p, c]) => `<span class="${c}" style="flex:${p}"></span>`).join('')}</div>
+      </div>`;
+}
 function macKart(f) {
   const xs = f.top.slice(0, 3), b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg);
-  const bek = b ? [tr(f.b.eh, 1), tr(f.b.ea, 1), 'Beklenen sayı'] : [tr(f.m.lh), tr(f.m.la), 'Beklenen gol'];
-  const cubuk = b
-    ? `<div class="cubuk" role="img" aria-label="Kazanma olasılıkları: ${esc(f.home.n)} ${pct(f.pr.ms1)}, ${esc(f.away.n)} ${pct(f.pr.ms2)}"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>
-      <div class="cubuk-ack"><span>${f.neutral ? '1. takım' : 'Ev sahibi'}</span><span>${f.neutral ? '2. takım' : 'Deplasman'}</span></div>`
-    : `<div class="cubuk" role="img" aria-label="Maç sonucu olasılıkları: ev ${pct(f.pr.ms1)}, beraberlik ${pct(f.pr.msx)}, deplasman ${pct(f.pr.ms2)}">
-        <span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="cx" style="flex:${f.pr.msx}">${pct(f.pr.msx)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span>
-      </div>
-      <div class="cubuk-ack"><span>MS 1</span><span>X</span><span>MS 2</span></div>`;
   const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
-  return `<article class="kart mk" data-sp="${b ? "b" : "f"}">
-    <a href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
-      <div class="mk-ust"><span class="etiket lig">${esc(lgAd(f.lg))}</span>${popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : ''}${f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
-      <div class="takimlar">
-        <div class="tk">${arma(f.home)}<span class="ad">${esc(f.home.n)}</span>${formHtml(f.form.h)}<span class="xg" title="${bek[2]}">${bek[0]}</span></div>
-        <div class="tk">${arma(f.away)}<span class="ad">${esc(f.away.n)}</span>${formHtml(f.form.a)}<span class="xg" title="${bek[2]}">${bek[1]}</span></div>
-      </div>
-      ${cubuk}
-      <div class="idd-satir" data-idd="${f.id}"></div>
+  const etk = (popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : '') + (f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : '');
+  return `<article class="kart mk" data-sp="${b ? 'b' : 'f'}">
+    <a class="mk-link" href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
+      <div class="mk-ust"><span class="lig">${esc(lgAd(f.lg))}</span>${etk}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      ${karsiHtml(f)}
+      ${skorbordHtml(f)}
     </a>
-    <div class="secimler">${bas ? (canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı skor yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
+    <div class="secimler" aria-label="Başkanın seçimleri">${bas ? (canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı skor yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span class="sc-ad">${esc(x.label)}</span> <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
     <div class="mk-alt"><span>${alt}</span><a href="#/mac/${f.id}">Tüm marketler ›</a></div>
   </article>`;
 }
