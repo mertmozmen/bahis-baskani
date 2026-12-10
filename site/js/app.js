@@ -132,7 +132,8 @@ const bransUygun = (f, b) => b === 'hepsi' || (b === 'basket' ? basket(f) : !bas
 const katUygun = (f, b = bransFiltre) => bransUygun(f, b) && (!geceFiltre || geceMi(f));
 // arama: Türkçe harf ve aksan farkı gözetmez; her kelime takım ya da lig adında geçmeli
 const araNorm = s => String(s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
-const araUygun = f => { const q = araNorm(araQ).split(/\s+/).filter(Boolean); if (!q.length) return true; const h = araNorm(`${f.home.n} ${f.away.n} ${lgAd(f.lg)}`); return q.every(t => h.includes(t)); };
+const araEslesir = (f, s) => { const q = araNorm(s).split(/\s+/).filter(Boolean); if (!q.length) return true; const h = araNorm(`${f.home.n} ${f.away.n} ${lgAd(f.lg)}`); return q.every(t => h.includes(t)); };
+const araUygun = f => araEslesir(f, araQ);
 // ---- günün popüler maçları ------------------------------------------------------------
 // İlgi puanı: Betfair borsasında maç sonucuna eşleşen para (asıl ölçü), ligin ağırlığı,
 // Türk takımı, büyük dört kulüp ve iki zirve takımının karşılaşması. Hacmi olmayan maça
@@ -987,6 +988,50 @@ async function pageMethod() {
     </div></section>`;
 }
 
+// ---- üst menüde maç araması ----------------------------------------------------------
+// Her sayfada görünür. Yazdıkça ilk 8 maç açılır listede çıkar; Enter tüm sonuçları ana sayfadaki listede gösterir.
+const ustAra = { kok: $('.ust'), gir: $('#ustAraGir'), liste: $('#ustAraListe'), ac: $('#ustAraAc'), t: 0 };
+let araKaydir = false;
+function ustAraKapat(tam) {
+  ustAra.liste.hidden = true; ustAra.liste.innerHTML = '';
+  if (tam) { ustAra.kok.classList.remove('ara-acik'); ustAra.ac.setAttribute('aria-expanded', 'false'); ustAra.gir.value = ''; ustAra.gir.blur(); }
+}
+function ustAraCiz() {
+  const q = ustAra.gir.value.trim();
+  if (!q) { ustAraKapat(); return; }
+  load('fikstur').then(d => {
+    if (ustAra.gir.value.trim() !== q) return;
+    const xs = d.fixtures.filter(f => araEslesir(f, q)).sort((a, b) => a.date.localeCompare(b.date));
+    ustAra.liste.innerHTML = xs.length
+      ? xs.slice(0, 8).map(f => `<a class="ua-mac" href="#/mac/${f.id}"><span class="ua-tk">${arma(f.home, 'k')}<b>${esc(f.home.n)}</b></span><span class="ua-tk">${arma(f.away, 'k')}<b>${esc(f.away.n)}</b></span><small>${esc(lgAd(f.lg))} · ${basladi(f) ? 'başladı' : fKisa.format(new Date(f.date))}</small></a>`).join('')
+        + (xs.length > 8 ? `<button type="button" class="ua-tum" data-uatum>${xs.length} maçın hepsini listede gör ›</button>` : '')
+      : `<p class="ua-bos">“${esc(q)}” için maç bulunamadı.<span>Takımın kısa adını dene (ör. “Fener”, “Lakers”). Bitmiş maçlar listede yer almaz.</span></p>`;
+    ustAra.liste.hidden = false;
+  });
+}
+function ustAraTumu() {
+  const q = ustAra.gir.value.trim(); if (!q) return;
+  araQ = q; bransFiltre = 'hepsi'; ligFiltre = 'hepsi'; geceFiltre = false; macLimit = 30;
+  ustAraKapat(true);
+  if ($('#macListe')) {
+    load('fikstur').then(d => { macYenile(d, true); const i = $('#macAra'); if (i) i.value = araQ; $('.ara-sil')?.removeAttribute('hidden'); $('#maclar')?.scrollIntoView(); });
+  } else { araKaydir = true; location.hash = '#/'; }
+}
+ustAra.ac.addEventListener('click', () => { ustAra.kok.classList.add('ara-acik'); ustAra.ac.setAttribute('aria-expanded', 'true'); ustAra.gir.focus(); });
+$('#ustAraKapat').addEventListener('click', () => ustAraKapat(true));
+$('#ustAraForm').addEventListener('submit', e => { e.preventDefault(); ustAraTumu(); });
+ustAra.gir.addEventListener('input', () => { clearTimeout(ustAra.t); ustAra.t = setTimeout(ustAraCiz, 100); });
+ustAra.gir.addEventListener('focus', () => { if (ustAra.gir.value.trim()) ustAraCiz(); });
+ustAra.liste.addEventListener('click', e => { if (e.target.closest('[data-uatum]')) ustAraTumu(); else if (e.target.closest('a')) ustAraKapat(true); });
+$('.ust-ara').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { ustAraKapat(true); ustAra.ac.offsetParent && ustAra.ac.focus(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const ogeler = [ustAra.gir, ...ustAra.liste.querySelectorAll('a, button')]; if (ogeler.length < 2) return;
+  e.preventDefault(); const i = ogeler.indexOf(document.activeElement);
+  ogeler[(i + (e.key === 'ArrowDown' ? 1 : -1) + ogeler.length) % ogeler.length].focus();
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.ust-ara')) ustAraKapat(!ustAra.gir.value.trim()); });
+
 // ---- yönlendirme ------------------------------------------------------------------
 const main = $('#sayfa');
 let lastPath = '';
@@ -1004,6 +1049,7 @@ async function route() {
   const base = parts.slice(0, 2).join('/');
   if (base !== lastPath) scrollTo(0, 0);
   lastPath = base;
+  if (araKaydir) { araKaydir = false; $('#maclar')?.scrollIntoView(); }
 }
 addEventListener('hashchange', route);
 

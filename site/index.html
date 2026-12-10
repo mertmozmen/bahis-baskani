@@ -26,6 +26,15 @@
     <a href="#/karne" data-nav="karne">Karne</a>
     <a href="#/yontem" data-nav="yontem">Yöntem</a>
   </nav>
+  <div class="ust-ara">
+    <button class="ust-ara-ac" id="ustAraAc" type="button" aria-label="Maç ara" aria-controls="ustAraForm" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg></button>
+    <form class="ust-ara-kutu" id="ustAraForm" role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>
+      <input id="ustAraGir" type="search" inputmode="search" enterkeyhint="search" spellcheck="false" placeholder="Maç ara: takım veya lig" aria-label="Maç ara" aria-controls="ustAraListe" aria-autocomplete="list">
+      <button class="ust-ara-kapat" id="ustAraKapat" type="button" aria-label="Aramayı kapat">×</button>
+    </form>
+    <div class="ust-ara-liste" id="ustAraListe" aria-label="Arama sonuçları" hidden></div>
+  </div>
   <button class="kupon-dugme" id="kuponAc" type="button" aria-haspopup="dialog">Kuponum <span class="rozet" id="kuponSayi">0</span></button>
 </header>
 
