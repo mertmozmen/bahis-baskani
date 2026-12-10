@@ -939,65 +939,136 @@ async function pageTeam(id) {
 }
 
 // ---- karne: her seçimin gerekçesi ---------------------------------------------------
-// Geçmişe kaydedilen maç öncesi beklentilerden (gol, korner, kart, sayı) seçimin neden yapıldığını yazar.
+// Geçmişe kaydedilen maç öncesi beklentilerden (gol, korner, kart, sayı) Başkan'ın ağzından
+// seçimin neden yapıldığını ve maçta ne olduğunu yazar. Takım adlarına ek getirilmez
+// (Türkçe ünlü uyumu ada göre değişir); "X tarafı" kalıbı kullanılır.
 function gerekce(h, pk) {
-  const E = h.h, D = h.a, lv = h.live || {}, pr = h.pr || {}, sp = pk.label;
+  const E = h.h, D = h.a, lv = h.live || {}, pr = h.pr || {};
   const P = x => pct(x), g1 = x => tr(x, 1), g2 = x => tr(x, 2);
-  const sinir = (l, ust) => ust ? `en az ${Math.ceil(l)}` : `en çok ${Math.floor(l)}`;
-  const surp = pk.tag === 'sürpriz';
+  const [sa, sb] = (h.score || '').split('-').map(Number), [ha, hb] = (h.ht || '').split('-').map(Number);
+  const skorVar = Number.isFinite(sa) && Number.isFinite(sb), iyVar = Number.isFinite(ha) && Number.isFinite(hb);
+  const ustMu = /ust|:u$/.test(pk.k || '') || pk.dir === 'u';
+  const gerek = (l, ust, ne) => ust ? `en az ${Math.ceil(l)} ${ne}` : `en çok ${Math.floor(l)} ${ne}`;
+  let neden = '', olan = '';
+
   if (pk.t === 'b') {
-    const b = lv.b; if (!b) return '';
+    const b = lv.b; if (!b) return null;
     const fark = Math.abs(b.m), on = b.m >= 0 ? E : D, x = pk.k.split(':');
-    const bek = `Model skoru ${E} ${Math.round(b.eh)} – ${Math.round(b.ea)} ${D} bekledi (${on} ${g1(fark)} sayı önde).`;
-    if (pk.k === 'ms1' || pk.k === 'ms2') { const ben = pk.k === 'ms1' ? E : D; return `${bek} ${ben === on ? `${ben} hücum–savunma dengesinde daha güçlü göründü` : `${ben} geride ama fark küçük; kazanma şansı yine ${P(pk.p)}`}.`; }
-    if (x[0] === 'h') { const l = +x[1], ben = x[2] === '1' ? E : D, cizgi = x[2] === '1' ? l : -l; return `${bek} ${ben} ${cizgi < 0 ? `${g1(-cizgi)} sayı farkla kazanmalı` : `${g1(cizgi)} sayıya kadar farkla kaybetse de tutar`}; modelin fark beklentisine göre olasılık ${P(pk.p)}.`; }
-    if (x[0] === 't') return `${bek} Beklenen toplam ${g1(b.t)} sayı, çizgi ${g1(+x[1])}.`;
-    if (x[0] === 'tth' || x[0] === 'tta') return `${bek} ${x[0] === 'tth' ? E : D} için beklenen sayı ${g1(x[0] === 'tth' ? b.eh : b.ea)}, çizgi ${g1(+x[1])}.`;
-    if (x[0] === 'iy' || x[0] === 'iyt') return `${bek} İlk yarıya da aynı güç farkı yansıtıldı; olasılık ${P(pk.p)}.`;
-    return bek;
+    if (skorVar) olan = `Maç ${sa}-${sb} bitti: ${sa === sb ? 'beraberlik' : `${sa > sb ? E : D} ${Math.abs(sa - sb)} sayı farkla kazandı`}, toplam ${sa + sb} sayı.`;
+    if (pk.k === 'ms1' || pk.k === 'ms2') {
+      const ben = pk.k === 'ms1' ? E : D;
+      neden = ben === on
+        ? `${ben} tarafını hücum ve savunma dengesinde daha güçlü buldum; yaklaşık ${g1(fark)} sayı farkla kazanmasını bekliyordum.`
+        : `${ben} kâğıt üstünde geride, ama beklediğim fark yalnızca ${g1(fark)} sayıydı. Bu kadar yakın maçta altta kalan taraf da ${P(pk.p)} ihtimalle kazanır.`;
+    } else if (x[0] === 'h') {
+      const l = +x[1], ben = x[2] === '1' ? E : D, c = x[2] === '1' ? l : -l;
+      neden = `Beklediğim fark ${on} lehine ${g1(fark)} sayıydı. ${ben} ${c < 0 ? `bu seçimde en az ${Math.ceil(-c)} sayı farkla kazanmalı` : `${g1(c)} sayı avansla başlıyor, ${Math.floor(c)} sayıya kadar farkla kaybetse de tutar`}; bunu ${P(pk.p)} gördüm.`;
+    } else if (x[0] === 't' || x[0] === 'tth' || x[0] === 'tta') {
+      const bek = x[0] === 't' ? b.t : x[0] === 'tth' ? b.eh : b.ea, kim = x[0] === 't' ? 'maçta toplam' : `${x[0] === 'tth' ? E : D} için`;
+      neden = `${kim[0].toUpperCase() + kim.slice(1)} ${g1(bek)} sayı bekliyordum; ${g1(+x[1])} ${ustMu ? 'üstü' : 'altı'} için ${gerek(+x[1], ustMu, 'sayı')} gerekiyordu.`;
+    } else if (x[0] === 'iy' || x[0] === 'iyt') {
+      neden = `Takımlar arasındaki güç farkını (${on} lehine ${g1(fark)} sayı) ilk yarıya da yansıttım; bu seçimi ${P(pk.p)} gördüm.`;
+    }
+    return { neden, olan };
   }
+
   const m = lv.m, c = lv.cnt;
+  const top = m ? m.lh + m.la : 0, iy = m ? top * m.s : 0, y2 = top - iy;
+  const gol = skorVar ? sa + sb : null;
   if (pk.t === 'c') {
-    if (!c) return '';
-    if (pk.st === 'cor') { const t = c.cor.h + c.cor.a; return `Takımların korner ortalamalarından beklenen: ${E} ${g1(c.cor.h)} + ${D} ${g1(c.cor.a)} = ${g1(t)} korner. ${g1(pk.line)} ${pk.dir === 'u' ? 'üstü' : 'altı'} için ${sinir(pk.line, pk.dir === 'u')} korner gerekiyor.`; }
-    const t = c.card.h + c.card.a, hk = c.card.refF && c.card.refF !== 1 ? ` Hakemin kart ortalaması lig ortalamasının ${c.card.refF > 1 ? 'üstünde' : 'altında'} (katsayı ${g2(c.card.refF)}).` : '';
-    return `Beklenen kart: ${E} ${g1(c.card.h)} + ${D} ${g1(c.card.a)} = ${g1(t)}. ${g1(pk.line)} ${pk.dir === 'u' ? 'üstü' : 'altı'} için ${sinir(pk.line, pk.dir === 'u')} kart gerekiyor.${hk}`;
+    if (!c) return null;
+    const kor = pk.st === 'cor', o = kor ? c.cor : c.card, t = o.h + o.a, ne = kor ? 'korner' : 'kart';
+    neden = kor
+      ? `${E} maç başına yaklaşık ${g1(o.h)}, ${D} ${g1(o.a)} korner kullanıyor; toplamda ${g1(t)} korner bekliyordum. ${g1(pk.line)} ${ustMu ? 'üstü' : 'altı'} için ${gerek(pk.line, ustMu, 'korner')} gerekiyordu.`
+      : `İki takımın kart ortalamasından ${g1(t)} kart bekliyordum (${E} ${g1(o.h)}, ${D} ${g1(o.a)}).${o.refF && o.refF !== 1 ? ` Hakem lig ortalamasından ${o.refF > 1 ? 'daha çok' : 'daha az'} kart gösteren biri.` : ''} ${g1(pk.line)} ${ustMu ? 'üstü' : 'altı'} için ${gerek(pk.line, ustMu, 'kart')} gerekiyordu.`;
+    if (pk.won != null) olan = `${ne[0].toUpperCase() + ne.slice(1)} sayısı ${g1(pk.line)} çizgisinin ${(pk.won === ustMu) ? 'üstüne çıktı' : 'altında kaldı'} (maç ${h.score}).`;
+    return { neden, olan };
   }
   if (pk.t === 'p') {
-    const sh = c?.sh?.[pk.side], tk = pk.side === 'h' ? E : D;
-    return `Oyuncunun son maçlardaki 90 dakika başına ${pk.kind === 'sut2' || pk.kind === 'isb1' ? 'şut' : 'gol ve asist'} üretimi ve beklenen süresi${sh ? `, ${tk} takımının bu maçta beklenen ${g1(sh)} şutu` : ''} hesaba katıldı.`;
+    const sh = c?.sh?.[pk.side], tk = pk.side === 'h' ? E : D, sut = pk.kind === 'sut2' || pk.kind === 'isb1';
+    neden = `Oyuncunun son maçlarda 90 dakikada ürettiği ${sut ? 'şut' : 'gol ve asist'} sayısına ve bu maçta sahada kalacağı süreye baktım.${sh ? ` ${tk} tarafından bu maçta ${g1(sh)} şut bekleniyordu; oyuncunun payı buradan geldi.` : ''}`;
+    if (skorVar) olan = `Maç ${h.score} bitti.`;
+    return { neden, olan };
   }
-  if (!m) return h.hukum || '';
-  const top = m.lh + m.la, iy = top * m.s, y2 = top * (1 - m.s), gr = sel(pk.k)?.g;
-  const bek = `Beklenen gol ${E} ${g1(m.lh)} – ${g1(m.la)} ${D}.`;
-  const sonuc = pr.ms1 != null ? ` Olasılıklar: ${E} ${P(pr.ms1)}, beraberlik ${P(pr.msx)}, ${D} ${P(pr.ms2)}.` : '';
-  const ust = /ust/.test(pk.k), cizgi = +(pk.k.match(/(\d+)$/)?.[1] || 0) / 10;
-  const atma = l => P(1 - Math.exp(-l));
+  if (!m) return null;
+
+  const gr = sel(pk.k)?.g, cizgi = +(pk.k.match(/(\d+)$/)?.[1] || 0) / 10;
+  const sonucCumle = skorVar ? `Maç ${E} ${sa}-${sb} ${D} bitti.` : '';
   switch (gr) {
     case 'ms': case 'hnd': {
-      if (pk.k === 'msx') return `${bek} İki takımın gol beklentisi birbirine yakın (fark ${g1(Math.abs(m.lh - m.la))}); beraberlik ihtimali ${P(pk.p)}.${sonuc}`;
-      const ben = /1$/.test(pk.k) ? E : D, benL = /1$/.test(pk.k) ? m.lh : m.la, karsi = /1$/.test(pk.k) ? m.la : m.lh;
-      if (surp) { const ham = pr[pk.k]; return `${bek} ${ben} kâğıt üstünde geride ama fark dar: model ${ben} galibiyetine ${P(ham)} verdi. Geçmiş maçlarda sınanıp işe yaradığı görülen sürpriz işaretleri (iç/dış saha karnesi, maç yoğunluğu gibi) eklenince bu ihtimal ${P(pk.p)} oldu; adil oran ${tr(1 / pk.p, 2)}.`; }
-      return `${bek} ${benL > karsi ? `${ben} hücum ve savunma gücünde önde` : `${ben} kâğıt üstünde geride ama fark sürpriz için yeterince dar`}.${pk.k.startsWith('hnd') ? ' Handikap için en az iki farklı galibiyet gerekiyor.' : ''}${sonuc}`;
+      const bir = /1$/.test(pk.k), ben = bir ? E : D, benL = bir ? m.lh : m.la, karsiL = bir ? m.la : m.lh;
+      if (pk.k === 'msx') neden = `İki takımı birbirine çok yakın gördüm: gol beklentisi ${g1(m.lh)} – ${g1(m.la)}, aradaki fark yalnızca ${g1(Math.abs(m.lh - m.la))}. Böyle maçlarda beraberlik ${P(pk.p)} ile ciddi bir ihtimal.`;
+      else if (pk.tag === 'sürpriz') neden = `${bir ? D : E} favori görünüyordu ama bu maçı tuzak gördüm. Saf güç hesabı ${ben} galibiyetine ${P(pr[pk.k])} veriyordu; geçmiş maçlarda sınayıp işe yaradığını gördüğüm sürpriz işaretleri (iç/dış saha karnesi, maç yoğunluğu gibi) eklenince ihtimal ${P(pk.p)} oldu. Adil oranı ${tr(1 / pk.p, 2)}: bundan yüksek oran verilirse oynamaya değer.`;
+      else if (benL > karsiL) neden = `${ben} tarafını daha güçlü buldum: gol beklentisi ${g1(benL)}, rakibinki ${g1(karsiL)}. Kazanma ihtimalini ${P(pr[pk.k.replace('hnd', 'ms')] ?? pk.p)} hesapladım${pk.k.startsWith('hnd') ? `; handikapta en az iki farklı galibiyet gerekiyordu (${P(pk.p)})` : ''}.`;
+      else neden = `${ben} kâğıt üstünde biraz geride (gol beklentisi ${g1(benL)} – ${g1(karsiL)}), ama fark sürpriz için yeterince dar. Bu sonuca ${P(pk.p)} verdim.`;
+      olan = sonucCumle;
+      break;
     }
     case 'cs': {
-      const tar = { cs1x: [`${E} kaybetmez`, pr.ms1 + pr.msx], csx2: [`${D} kaybetmez`, pr.msx + pr.ms2], cs12: ['maç berabere bitmez', pr.ms1 + pr.ms2] }[pk.k];
-      return `${bek} Tek sonuca bağlanmak yerine iki sonucu birlikte aldım: "${tar[0]}" ihtimali ${P(tar[1])}.${sonuc}`;
+      const [ad, a1, a2] = { cs1x: [`${E} kazanır ya da berabere biter`, pr.ms1, pr.msx], csx2: [`${D} kazanır ya da berabere biter`, pr.ms2, pr.msx], cs12: ['iki takımdan biri kazanır', pr.ms1, pr.ms2] }[pk.k];
+      neden = `Tek bir sonuca bağlanmak yerine iki sonucu birlikte aldım: ${ad}. ${pk.k === 'cs12' ? `İki galibiyet ihtimali ${P(a1)} ve ${P(a2)}` : `Galibiyet ${P(a1)}, beraberlik ${P(a2)}`}; toplamı ${P(pk.p)}. Oranı düşük ama güvenli bir seçim.`;
+      olan = sonucCumle;
+      break;
     }
-    case 'au': return `${bek} Toplam beklenti ${g2(top)} gol. ${tr(cizgi, 1)} ${ust ? 'üstü' : 'altı'} için ${sinir(cizgi, ust)} gol gerekiyor; model bunu ${P(pk.p)} gördü.`;
-    case 'evau': case 'depau': { const tk = gr === 'evau' ? E : D, l = gr === 'evau' ? m.lh : m.la; return `${bek} ${tk} için beklenen gol ${g2(l)}. ${tr(cizgi, 1)} ${ust ? 'üstü' : 'altı'} için ${sinir(cizgi, ust)} gol gerekiyor.`; }
-    case 'kg': return `${bek} Gol atma ihtimali: ${E} yaklaşık ${atma(m.lh)}, ${D} yaklaşık ${atma(m.la)}. ${pk.k === 'kgvar' ? 'İkisinin birden gol atması' : 'En az birinin gol atamaması'} ${P(pk.p)}.`;
-    case 'iy': case 'iyau': case 'iykg': return `${bek} Gollerin ${P(m.s)} kadarı ilk yarıda bekleniyor; ilk yarı beklentisi ${g2(iy)} gol.${gr === 'iyau' ? ` ${tr(cizgi, 1)} ${ust ? 'üstü' : 'altı'} için ${sinir(cizgi, ust)} gol gerekiyor.` : ''}`;
-    case '2y': case '2yau': return `${bek} İkinci yarı beklentisi ${g2(y2)} gol (gollerin ${P(1 - m.s)} kadarı).${gr === '2yau' ? ` ${tr(cizgi, 1)} ${ust ? 'üstü' : 'altı'} için ${sinir(cizgi, ust)} gol gerekiyor.` : ''}`;
-    case 'cokgol': return `${bek} İlk yarı ${g2(iy)}, ikinci yarı ${g2(y2)} gol bekleniyor.`;
-    case 'yarigol': return `${bek} İlk yarı ${g2(iy)}, ikinci yarı ${g2(y2)} gol bekleniyor; iki yarıda da gol çıkma ihtimali ${P(pk.p)}.`;
-    default: return `${bek}${sonuc}`;
+    case 'au':
+      neden = `Bu maçta toplam ${g2(top)} gol bekliyordum (${E} ${g1(m.lh)}, ${D} ${g1(m.la)}). ${tr(cizgi, 1)} ${ustMu ? 'üstü' : 'altı'} için ${gerek(cizgi, ustMu, 'gol')} gerekiyordu; bunu ${P(pk.p)} gördüm.`;
+      if (skorVar) olan = `Maç ${h.score} bitti, ${gol} gol çıktı${pk.won === false ? ` — beklediğimden ${gol > top ? 'golcü' : 'kısır'} geçti` : ''}.`;
+      break;
+    case 'evau': case 'depau': {
+      const ev = gr === 'evau', tk = ev ? E : D, l = ev ? m.lh : m.la, n = ev ? sa : sb;
+      neden = `${tk} için ${g2(l)} gol bekliyordum. ${tr(cizgi, 1)} ${ustMu ? 'üstü' : 'altı'} için ${gerek(cizgi, ustMu, 'gol')} atması ${ustMu ? 'gerekiyordu' : 'yeterliydi'}.`;
+      if (skorVar) olan = `${tk} ${n} gol attı (maç ${h.score}).`;
+      break;
+    }
+    case 'kg': {
+      const a1 = 1 - Math.exp(-m.lh), a2 = 1 - Math.exp(-m.la);
+      neden = pk.k === 'kgvar'
+        ? `İki takımın da gol bulacağını düşündüm: ${E} yaklaşık ${P(a1)}, ${D} ${P(a2)} ihtimalle gol atar.`
+        : `En az bir takımın gol bulamayacağını düşündüm: ${a1 < a2 ? E : D} tarafının gol atma ihtimali yalnızca ${P(Math.min(a1, a2))}.`;
+      if (skorVar) olan = `Maç ${h.score} bitti; ${sa > 0 && sb > 0 ? 'iki takım da gol attı' : 'en az bir takım gol atamadı'}.`;
+      break;
+    }
+    case 'iy': case 'iyau': case 'iykg': {
+      neden = `Gollerin ${P(m.s)} kadarını ilk yarıda bekliyordum, yani ilk yarıya ${g2(iy)} gol düşüyordu.${gr === 'iyau' ? ` ${tr(cizgi, 1)} ${ustMu ? 'üstü' : 'altı'} için ilk yarıda ${gerek(cizgi, ustMu, 'gol')} gerekiyordu.` : ` Bu seçime ${P(pk.p)} verdim.`}`;
+      if (iyVar) olan = `İlk yarı ${h.ht} bitti (${ha + hb} gol).`;
+      break;
+    }
+    case '2y': case '2yau': {
+      neden = `Gollerin ${P(1 - m.s)} kadarını ikinci yarıda bekliyordum: ikinci yarıya ${g2(y2)} gol.${gr === '2yau' ? ` ${tr(cizgi, 1)} ${ustMu ? 'üstü' : 'altı'} için ikinci yarıda ${gerek(cizgi, ustMu, 'gol')} gerekiyordu.` : ` Bu seçime ${P(pk.p)} verdim.`}`;
+      if (iyVar && skorVar) olan = `İkinci yarı ${sa - ha}-${sb - hb} oynandı (${gol - ha - hb} gol).`;
+      break;
+    }
+    case 'cokgol': case 'yarigol':
+      neden = `İlk yarıya ${g2(iy)}, ikinci yarıya ${g2(y2)} gol bekliyordum. Bu seçime ${P(pk.p)} verdim.`;
+      if (iyVar && skorVar) olan = `İlk yarı ${ha + hb}, ikinci yarı ${gol - ha - hb} gol.`;
+      break;
+    default:
+      neden = `Gol beklentisi ${E} ${g1(m.lh)} – ${g1(m.la)} ${D}; bu seçime ${P(pk.p)} verdim.`;
+      olan = sonucCumle;
   }
+  return { neden, olan };
+}
+function gerekceTablo(h) {
+  const lv = h.live || {}, pr = h.pr || {}, ok = [];
+  if (lv.b) {
+    ok.push(`<span>Beklenen skor <b>${Math.round(lv.b.eh)} – ${Math.round(lv.b.ea)}</b></span>`, `<span>Toplam <b>${tr(lv.b.t, 1)}</b></span>`);
+    if (pr.ms1 != null) ok.push(`<span>Kazanma <b>${pct(pr.ms1)}</b> · <b>${pct(pr.ms2)}</b></span>`);
+  } else if (lv.m) {
+    ok.push(`<span>Beklenen gol <b>${tr(lv.m.lh, 1)} – ${tr(lv.m.la, 1)}</b></span>`);
+    if (pr.ms1 != null) ok.push(`<span>1 <b>${pct(pr.ms1)}</b> X <b>${pct(pr.msx)}</b> 2 <b>${pct(pr.ms2)}</b></span>`);
+    if (lv.cnt?.cor) ok.push(`<span>Korner <b>${tr(lv.cnt.cor.h + lv.cnt.cor.a, 1)}</b></span>`);
+    if (lv.cnt?.card) ok.push(`<span>Kart <b>${tr(lv.cnt.card.h + lv.cnt.card.a, 1)}</b></span>`);
+  }
+  return ok.length ? `<div class="gk-tablo"><small>Maç öncesi beklentim</small>${ok.join('')}</div>` : '';
 }
 const gerekceHtml = h => {
-  const sat = h.picks.map(p => { const t = gerekce(h, p); return t ? `<li><b class="${p.won == null ? '' : p.won ? 'yesil' : 'kirmizi'}">${esc(p.label)} ${pct(p.p)}</b> ${esc(t)}</li>` : ''; }).join('');
+  const sat = h.picks.map(p => {
+    const r = gerekce(h, p); if (!r?.neden) return '';
+    const dur = p.won == null ? ['bos', '– Sonuçlanmadı'] : p.won ? ['ok', '✓ Tuttu'] : ['no', '✗ Tutmadı'];
+    return `<li class="gk ${dur[0]}"><div class="gk-bas"><span class="gk-rozet">${dur[1]}</span><b>${esc(p.label)}</b><span class="gk-yz">${pct(p.p)}</span></div><p>${esc(r.neden)}</p>${r.olan ? `<p class="gk-olan">${esc(r.olan)}</p>` : ''}</li>`;
+  }).join('');
   if (!sat && !h.hukum) return '';
-  return `<details class="gerekce-ac"><summary>Neden böyle düşündüm</summary>${h.hukum ? `<p>${esc(h.hukum)}</p>` : ''}${sat ? `<ul>${sat}</ul>` : ''}</details>`;
+  return `<details class="gerekce-ac"><summary>Neden böyle düşündüm</summary><div class="gk-govde">${gerekceTablo(h)}${h.hukum ? `<blockquote class="gk-hukum">${esc(h.hukum)}</blockquote>` : ''}${sat ? `<ul>${sat}</ul>` : ''}</div></details>`;
 };
 
 async function pageKarne() {
