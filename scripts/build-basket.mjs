@@ -103,7 +103,7 @@ export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
       const prev = cur.filter(g => (g.home.id === f.home && g.away.id === f.away) || (g.home.id === f.away && g.away.id === f.home)).sort((a, b) => b.t - a.t).slice(0, 6);
       const fx = {
         id: f.id, sp: 'b', lg: lg.id, date: f.date, venue: f.venue || null, neutral: f.neutral || undefined,
-        home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo },
+        home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo, c: H.color || undefined }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo, c: A.color || undefined },
         b: { eh: r1(p.eh + p.otAdd / 2), ea: r1(p.ea + p.otAdd / 2), m: r1(p.m), t: r1(p.t), sm: r1(p.sm), st: r1(p.st), line: favLine },
         pr: { ms1: r3(ph), ms2: r3(1 - ph) }, odds: f.odds || null, mk, top, hukum, notes, kupon: ok ? undefined : false,
         form: { h: hd.agg.form, a: ad.agg.form }, rank: { h: hd.st?.rank ?? null, a: ad.st?.rank ?? null }, rec: { h: hd.st ? `${hd.st.w}-${hd.st.l}` : null, a: ad.st ? `${ad.st.w}-${ad.st.l}` : null },

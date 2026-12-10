@@ -184,7 +184,7 @@ async function runBasketESPN(lg) {
     for (const e of j.events || []) {
       const c = e.competitions?.[0], H = c?.competitors?.find(x => x.homeAway === 'home'), A = c?.competitors?.find(x => x.homeAway === 'away');
       if (!H?.team?.id || !A?.team?.id || /^TBD/i.test(H.team.displayName || 'TBD') || /^TBD/i.test(A.team.displayName || 'TBD')) continue;
-      const tm = x => ({ id: 'e' + (lg.groups ? 'w' : '') + x.team.id, name: x.team.displayName, abbr: x.team.abbreviation || x.team.shortDisplayName, logo: x.team.logo || null });
+      const tm = x => ({ id: 'e' + (lg.groups ? 'w' : '') + x.team.id, name: x.team.displayName, abbr: x.team.abbreviation || x.team.shortDisplayName, logo: x.team.logo || null, color: x.team.color || null });
       const h = tm(H), a = tm(A); teams.set(h.id, h); teams.set(a.id, a);
       const st = c.status?.type || {}, id = 'e' + e.id;
       if (st.completed && st.name === 'STATUS_FINAL') {

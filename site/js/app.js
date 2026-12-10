@@ -181,9 +181,9 @@ function popKart({ f, neden }, sira) {
   if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
   else if (x) { const pl = pickPayload(f, x); alt = `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }
   else alt = '';
-  return `<article class="kart pop${sira === 1 ? ' bir' : ''}" data-sp="${b ? "b" : "f"}">
+  return `<article class="kart pop mk${sira === 1 ? ' bir' : ''}" data-sp="${b ? 'b' : 'f'}" ${renkAttr(f)}>
     <a class="pop-link" href="#/mac/${f.id}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
-      <div class="pop-ust"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="etiket lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      <div class="mk-bant"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       ${karsiHtml(f)}
       ${skorbordHtml(f)}
       ${neden.length ? `<div class="pop-neden">${neden.slice(0, 2).map(([c, t]) => `<span class="etiket ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -256,10 +256,55 @@ function iddaaBaslat() {
 // ---- maç kutucuğu ---------------------------------------------------------------------
 // Karşılaşma (ev solda, deplasman sağda, ortada beklenen skor) + skorbord: 1-X-2 sütunları,
 // bir satırda modelin olasılığı, altında iddaa oranı (oranlar gelince iddaaDoldur yazar).
+// ---- takım renkleri -------------------------------------------------------------------
+// ESPN takımlarının rengi veride (c, 6 haneli hex). Olmayanlarda (küçük ligler) logodan çıkarılır.
+const RENK = new Map((() => { try { return JSON.parse(sessionStorage.getItem('bb-renk') || '[]'); } catch { return []; } })());
+const hexOk = h => /^[0-9a-f]{6}$/i.test(h || '');
+function renkAyar(hex) { // çok açık renk beyaz kartta kaybolur; griye çek
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.84 ? 'c3c9d4' : hex.toLowerCase();
+}
+const takimRenk = t => hexOk(t.c) ? '#' + renkAyar(t.c) : RENK.get(t.logo) || null;
+function renkAttr(f) {
+  const e = takimRenk(f.home), d = takimRenk(f.away);
+  const st = [e && `--ev:${e}`, d && `--dep:${d}`].filter(Boolean).join(';');
+  const eks = [!e && f.home.logo ? `data-rev="${esc(f.home.logo)}"` : '', !d && f.away.logo ? `data-rdep="${esc(f.away.logo)}"` : ''].filter(Boolean).join(' ');
+  return (st ? `style="${st}"` : '') + (eks ? ' ' + eks : '');
+}
+function logoRengi(url) {
+  if (RENK.has(url)) return Promise.resolve(RENK.get(url));
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async';
+    im.onload = () => {
+      try {
+        const N = 24, c = document.createElement('canvas'); c.width = c.height = N;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, N, N);
+        const d = x.getImageData(0, 0, N, N).data, kova = new Map();
+        for (let i = 0; i < d.length; i += 4) {
+          const [r, g, b, a] = [d[i], d[i + 1], d[i + 2], d[i + 3]]; if (a < 200) continue;
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mn > 228) continue; // beyaz zemin
+          const w = mx > 50 && (mx - mn) / mx > 0.35 ? 3 : 1, k = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);
+          const o = kova.get(k) || { w: 0, r: 0, g: 0, b: 0 }; o.w += w; o.r += r * w; o.g += g * w; o.b += b * w; kova.set(k, o);
+        }
+        const en = [...kova.values()].sort((a, b) => b.w - a.w)[0];
+        res(en ? '#' + renkAyar([en.r, en.g, en.b].map(v => Math.round(v / en.w).toString(16).padStart(2, '0')).join('')) : null);
+      } catch { res(null); } // CORS izni olmayan logo
+    };
+    im.onerror = () => res(null); im.src = url;
+  }).then(c => { RENK.set(url, c); clearTimeout(logoRengi.t); logoRengi.t = setTimeout(() => { try { sessionStorage.setItem('bb-renk', JSON.stringify([...RENK].slice(-600))); } catch { /* dolu */ } }, 500); return c; });
+}
+function renkDoldur(root = document) {
+  for (const el of root.querySelectorAll('[data-rev], [data-rdep]')) {
+    for (const [a, v] of [['rev', '--ev'], ['rdep', '--dep']]) {
+      const u = el.dataset[a]; if (!u) continue; delete el.dataset[a];
+      logoRengi(u).then(c => { if (c) el.style.setProperty(v, c); });
+    }
+  }
+}
 function karsiHtml(f) {
   const b = basket(f);
   const [h, a, n] = b ? [tr(f.b.eh, 0), tr(f.b.ea, 0), 'beklenen sayı'] : [tr(f.m.lh, 1), tr(f.m.la, 1), 'beklenen gol'];
-  const t = (x, fm, yan) => `<div class="kt-t ${yan}">${arma(x, 'm')}<span class="ad">${esc(x.n)}</span>${fm ? formHtml(fm) : ''}</div>`;
+  const t = (x, fm, yan) => `<div class="kt-t ${yan}"><span class="disk">${arma(x, 'm')}</span><span class="ad">${esc(x.n)}</span>${fm ? formHtml(fm) : ''}</div>`;
   return `<div class="kt">${t(f.home, f.form?.h, 'ev')}<div class="kt-o"><b>${h}<i>–</i>${a}</b><small>${n}</small></div>${t(f.away, f.form?.a, 'dep')}</div>`;
 }
 function skorbordHtml(f) {
@@ -278,9 +323,9 @@ function macKart(f) {
   const xs = f.top.slice(0, 3), b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg);
   const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
   const etk = (popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : '') + (f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : '');
-  return `<article class="kart mk" data-sp="${b ? 'b' : 'f'}">
+  return `<article class="kart mk" data-sp="${b ? 'b' : 'f'}" ${renkAttr(f)}>
     <a class="mk-link" href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
-      <div class="mk-ust"><span class="lig">${esc(lgAd(f.lg))}</span>${etk}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
+      <div class="mk-bant"><span class="lig">${esc(lgAd(f.lg))}</span>${etk}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       ${karsiHtml(f)}
       ${skorbordHtml(f)}
     </a>
@@ -309,7 +354,7 @@ const bransHtml = fixtures => BRANSLAR.map(([id, n, ik]) => `<button type="butto
 const geceHtml = fixtures => `<button type="button" class="cip${geceFiltre ? ' aktif' : ''}" data-gece aria-pressed="${geceFiltre}">Gece maçları <small>${fixtures.filter(f => bransUygun(f, bransFiltre) && geceMi(f)).length}</small></button>`;
 function macYenile(d, hepsi) {
   if (hepsi) { $('#bransSec').innerHTML = bransHtml(d.fixtures); $('#geceCip').innerHTML = geceHtml(d.fixtures); $('#ligSec').innerHTML = ligSecHtml(d.fixtures); }
-  $('#macListe').innerHTML = fixtureList(d.fixtures); iddaaDoldur($('#macListe'));
+  $('#macListe').innerHTML = fixtureList(d.fixtures); iddaaDoldur($('#macListe')); renkDoldur($('#macListe'));
 }
 async function pageHome() {
   const [d, meta] = await Promise.all([load('fikstur'), load('meta')]);
@@ -373,7 +418,7 @@ function pageMatchB(f, tab) {
   else if (tab === 'takim') body = `<div class="mac-duzen">${grup('btth')}${grup('btta')}</div>`;
   else body = g('biy') || g('biyt') ? `<div class="mac-duzen">${grup('biy')}${grup('biyt')}</div>` : `<p class="soluk">Bu ligde çeyrek skorları olmadığı için ilk yarı tahmini yok.</p>`;
   return `<a class="geri" href="#/">‹ Maçlar</a>
-    <section class="kart mac-bas">
+    <section class="kart mac-bas" ${renkAttr(f)}>
       <div class="ust2"><span class="etiket">${esc(lgAd(f.lg))}</span><span>${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}</span>${f.venue ? `<span>${esc(f.venue)}</span>` : ''}${f.neutral ? '<span>Tarafsız saha</span>' : ''}</div>
       <div class="karsi">
         <a class="t" href="#/takim/${f.home.id}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rec?.h ? esc(f.rec.h) : ''} ${formHtml(f.form.h)}</span></a>
@@ -433,7 +478,7 @@ async function pageMatch(id, tab = 'ozet') {
       ${tab === 'mac' ? `<section class="kart grup genis"><h3>En olası skorlar</h3><div class="izgara">${scoreTable(st, 8).map(s => secBtn(payload(f, `s:skor${s.k}`, `Skor ${s.k}`, { t: 's', k: `skor${s.k}` }, s.p))).join('')}</div></section>` : ''}</div>`;
   }
   return `<a class="geri" href="#/">‹ Maçlar</a>
-    <section class="kart mac-bas">
+    <section class="kart mac-bas" ${renkAttr(f)}>
       <div class="ust2"><span class="etiket">${esc(lgAd(f.lg))}</span><span>${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}</span>${f.venue ? `<span>${esc(f.venue)}</span>` : ''}</div>
       <div class="karsi">
         <a class="t" href="#/takim/${f.home.id}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rank.h ? f.rank.h + '. sıra' : ''} ${formHtml(f.form.h)}</span></a>
@@ -1050,7 +1095,7 @@ async function route() {
   try {
     const html = !p ? await pageHome() : p === 'mac' ? await pageMatch(a, b) : p === 'kuponlar' ? await pageCoupons() : p === 'lig' ? await (a ? pageLeague(a, b) : pageLeagues()) : p === 'takim' ? await pageTeam(a) : p === 'karne' ? await pageKarne() : p === 'yontem' ? await pageMethod() : p === 'canli' ? await pageLive(a) : p === 'analiz' ? await pageAnaliz() : await pageHome();
     main.innerHTML = html; if (p === 'analiz') analizKupon();
-    iddaaBaslat();
+    iddaaBaslat(); renkDoldur(main);
   } catch (e) { console.error(e); main.innerHTML = `<p class="soluk">Veri yüklenemedi. Sayfayı yenilemeyi dene.</p>`; }
   const akt = $('.sekme.aktif'); if (akt) akt.parentElement.scrollLeft = akt.offsetLeft - 16;
   const base = parts.slice(0, 2).join('/');

@@ -298,7 +298,7 @@ async function runComp(lg, c, o) {
 
     const fx = {
       id: f.id, lg: lg.id, lite: lite || undefined, kupon: weak ? false : undefined, date: f.date, venue: f.venue || null, ref: f.ref || null,
-      home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo },
+      home: { id: H.id, n: H.name, s: H.abbr, logo: H.logo, c: H.color || undefined }, away: { id: A.id, n: A.name, s: A.abbr, logo: A.logo, c: A.color || undefined },
       m, base: { lh: r3(g0.lh), la: r3(g0.la) }, cnt, odds: od,
       abs: { h: sideInfo.h.list, a: sideInfo.a.list }, eff: { h: r3(sideInfo.h.attF), a: r3(sideInfo.a.attF) }, pl,
       nots: takimNot.filter(n => [nrm(H.name), nrm(A.name)].includes(nrm(n.ad))).map(n => ({ ad: n.ad, not: n.not })),
