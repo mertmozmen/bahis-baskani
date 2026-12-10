@@ -58,6 +58,12 @@ jobs:
       - name: Site paketini hazırla (algowai.shop kopyası bunu çeker)
         run: |
           cd site
+          # Sürüm damgası: CSS/JS adresleri her kod değişikliğinde değişsin ki tarayıcı ve
+          # Hostinger CDN eski kopyayı vermesin. Tüm modüller aynı damgayı alır (tek örnek kalır).
+          v="${GITHUB_SHA::8}"
+          sed -i -E "s#(href=\"css/stil\.css|src=\"js/app\.js)\"#\1?v=$v\"#g" index.html
+          sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$v'#g" js/*.js
+          grep -c "?v=$v" index.html js/*.js
           rm -f paket.zip
           zip -qr ../paket.zip .
           mv ../paket.zip paket.zip
