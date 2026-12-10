@@ -422,3 +422,46 @@ tbody tr[data-git] { cursor: pointer; } tbody tr[data-git]:hover td { background
 @media (min-width: 900px) {
   .pop-izgara { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---- maç arama ve branş seçimi ---- */
+.arac { position: sticky; top: 61px; z-index: 15; display: grid; gap: 10px; margin: 0 -16px 12px; padding: 10px 16px; background: rgba(11, 15, 23, .94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--cizgi); }
+.brans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 13px; background: var(--panel); border: 1px solid var(--cizgi); }
+.brans-d { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 8px; border-radius: 9px; color: var(--soluk); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.brans-d svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.brans-d small { font: 600 11px/1 var(--govde); color: var(--soluk2); font-variant-numeric: tabular-nums; }
+.brans-d:hover { color: var(--yazi); }
+.brans-d.aktif { background: var(--altin); color: #1a1405; }
+.brans-d.aktif small { color: rgba(26, 20, 5, .65); }
+.ara { position: relative; display: flex; align-items: center; }
+.ara svg { position: absolute; left: 13px; width: 18px; height: 18px; fill: none; stroke: var(--soluk); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+.ara input { width: 100%; min-height: 46px; padding: 0 44px 0 40px; border-radius: 12px; border: 1px solid var(--cizgi2); background: var(--panel); color: var(--yazi); font: 500 16px/1.2 var(--govde); -webkit-appearance: none; appearance: none; }
+.ara input::placeholder { color: var(--soluk2); }
+.ara input:focus { outline: none; border-color: var(--altin); box-shadow: 0 0 0 3px rgba(233, 185, 73, .15); }
+.ara input::-webkit-search-cancel-button { display: none; }
+.ara-sil { position: absolute; right: 4px; width: 40px; height: 40px; border-radius: 9px; color: var(--soluk); font-size: 22px; line-height: 1; }
+.ara-sil:hover { color: var(--yazi); }
+.filtre-satir { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 4px; }
+.filtre-satir .lig-sec { flex: 1 1 260px; margin: 0; }
+.ara-sonuc { margin: 14px 0 0; font-size: 13.5px; color: var(--soluk); }
+.ara-bos { margin-top: 14px; padding: 22px 18px; border: 1px dashed var(--cizgi2); border-radius: var(--r); text-align: center; }
+.ara-bos p { margin: 0 0 6px; } .ara-bos .tam { max-width: 260px; margin: 10px auto 0; }
+@media (min-width: 600px) { .arac { grid-template-columns: minmax(300px, 380px) 1fr; align-items: center; } }
+@media (min-width: 900px) { .arac { top: 60px; margin: 0 0 12px; padding: 10px 0; } }
+
+/* ---- iddaa oranları ---- */
+.idd-satir { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -2px 0 10px; font-size: 12px; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.idd-satir:empty { display: none; }
+.idd-satir b { font: 700 13px/1 var(--baslik); color: var(--yazi); }
+.idd-k { padding: 2px 6px; border-radius: 5px; background: rgba(62, 207, 142, .12); color: var(--yesil); font: 700 11px/1.5 var(--govde); }
+.pop .idd-satir { margin: 10px 0 0; }
+.idd { font: 600 12px/1 var(--baslik); color: var(--soluk); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.idd.deger { color: var(--yesil); }
+.sc .idd { margin-left: 2px; padding: 3px 5px; border-radius: 5px; background: rgba(255, 255, 255, .05); }
+.sec .alt3 .idd { padding: 3px 6px; border-radius: 6px; background: rgba(255, 255, 255, .05); }
+.sec .alt3 .idd.deger, .sc .idd.deger { background: rgba(62, 207, 142, .12); }
+.iddaa-not .idd { padding: 1px 5px; border-radius: 5px; background: rgba(62, 207, 142, .12); }
+.idd-gruplar { display: grid; gap: 14px; }
+.idd-grup .alt-bas { margin: 0 0 7px; }
+.iddaa-not { margin: 14px 0 0; font-size: 12.5px; line-height: 1.5; }
+@media (min-width: 900px) { .idd-gruplar { grid-template-columns: 1fr 1fr; gap: 16px 18px; } }
+.sec .alt3:has(.idd) { flex-wrap: wrap; row-gap: 6px; }

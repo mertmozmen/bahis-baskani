@@ -1,6 +1,7 @@
 // Bahis Başkanı — arayüz
 import { parseEvent, oneriler } from './canli.js';
 import { parseEventB, onerilerB, cdf } from './canli-b.js';
+import { iddaaYukle, iddaaHazir, basketOlasilik } from './iddaa.js';
 import { buildStates, allProbs, jointProb, scoreTable, GROUPS, labelOf, countOver, poisAtLeast, COR_LINES, CARD_LINES } from './model.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -119,11 +120,19 @@ addEventListener('popstate', () => closeSlip(true));
 addEventListener('keydown', e => { if (e.key === 'Escape') closeSlip(); });
 
 // ---- sayfalar ---------------------------------------------------------------------
-let ligFiltre = 'hepsi', katFiltre = 'hepsi', macLimit = 30;
+let ligFiltre = 'hepsi', bransFiltre = 'hepsi', geceFiltre = false, araQ = '', macLimit = 30;
 const fSaatNo = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });
 const geceMi = f => +fSaatNo.format(new Date(f.date)) < 8;
-const katUygun = (f, k) => k === 'hepsi' || (k === 'gece' ? geceMi(f) : k === 'basket' ? basket(f) : !basket(f));
-const KATLAR = [['hepsi', 'Tümü'], ['gece', 'Gece maçları'], ['futbol', 'Futbol'], ['basket', 'Basketbol']];
+const BRANSLAR = [
+  ['hepsi', 'Tümü', ''],
+  ['futbol', 'Futbol', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 3-1.5 4.7h-5L8 10.5z"/></svg>'],
+  ['basket', 'Basketbol', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3 2.8 3 10 0 12.8M18.4 5.6c-3 2.8-3 10 0 12.8"/></svg>'],
+];
+const bransUygun = (f, b) => b === 'hepsi' || (b === 'basket' ? basket(f) : !basket(f));
+const katUygun = (f, b = bransFiltre) => bransUygun(f, b) && (!geceFiltre || geceMi(f));
+// arama: Türkçe harf ve aksan farkı gözetmez; her kelime takım ya da lig adında geçmeli
+const araNorm = s => String(s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const araUygun = f => { const q = araNorm(araQ).split(/\s+/).filter(Boolean); if (!q.length) return true; const h = araNorm(`${f.home.n} ${f.away.n} ${lgAd(f.lg)}`); return q.every(t => h.includes(t)); };
 // ---- günün popüler maçları ------------------------------------------------------------
 // İlgi puanı: Betfair borsasında maç sonucuna eşleşen para (asıl ölçü), ligin ağırlığı,
 // Türk takımı, büyük dört kulüp ve iki zirve takımının karşılaşması. Hacmi olmayan maça
@@ -182,6 +191,7 @@ function popKart({ f, neden }, sira) {
         <div>${arma(f.away)}<span class="ad">${esc(f.away.n)}</span></div>
       </div>
       ${cubuk}
+      <div class="idd-satir" data-idd="${f.id}"></div>
       ${neden.length ? `<div class="pop-neden">${neden.slice(0, 2).map(([c, t]) => `<span class="etiket ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
     </a>
     <div class="pop-alt">${alt}<a href="#/mac/${f.id}">Analiz ›</a></div>
@@ -192,6 +202,57 @@ function populerHtml(fixtures) {
   if (xs.length < 3) return '';
   return `<section class="bolum populer"><div class="bolum-bas"><h2>Günün popüler maçları</h2><span class="soluk">En çok para ve ilgi görenler</span></div>
     <div class="pop-izgara">${xs.map((x, i) => popKart(x, i + 1)).join('')}</div></section>`;
+}
+
+// ---- iddaa oranları ---------------------------------------------------------------------
+// Oranlar iddaa.com resmi bülteninden tarayıcıda çekilir (js/iddaa.js); sayfa önce çizilir, oranlar gelince yerine yazılır.
+const kadinLig = lg => lg === 'ncaaw' || /kad[ıi]n|women/i.test(LIG[lg]?.name || '');
+const iddKey = pl => { const m = /\|([sb]):(.+)$/.exec(pl?.key || ''); return m ? m[2] : null; };
+const IDD_FUT = [['Maç sonucu', ['ms1', 'msx', 'ms2']], ['Çifte şans', ['cs1x', 'cs12', 'csx2']], ['Toplam gol', ['alt15', 'ust15', 'alt25', 'ust25', 'alt35', 'ust35']], ['Karşılıklı gol', ['kgvar', 'kgyok']], ['İlk yarı sonucu', ['iy1', 'iyx', 'iy2']], ['İlk yarı gol', ['iyalt5', 'iyust5', 'iyalt15', 'iyust15']], ['Handikaplı maç sonucu', ['hnd1', 'hndx1', 'hnd2', 'hndx2']], ['Ev sahibi gol', ['evalt5', 'evust5', 'evalt15', 'evust15', 'evalt25', 'evust25']], ['Deplasman gol', ['depalt5', 'depust5', 'depalt15', 'depust15', 'depalt25', 'depust25']], ['Tek / çift', ['tek', 'cift']]];
+function iddaaBolumHtml(f, x) {
+  const not = `<p class="soluk iddaa-not">Oranlar iddaa.com resmi bülteninden anlık alınır; Nesine, Misli, Bilyoner gibi yasal bayilerde aynıdır. Oynamadan önce bayide son oranı kontrol et. <span class="idd deger">yeşil</span> oran, modelin adil oranından yüksek demektir.</p>`;
+  if (!x) return `<section class="kart grup iddaa-k"><h3>iddaa oranları</h3><p class="soluk" style="margin:0;font-size:14px">Bu maç şu an iddaa bülteninde yok. Bülten genelde maçtan birkaç gün önce açılır; küçük liglerin bir kısmı hiç açılmaz.</p></section>`;
+  let grs;
+  if (basket(f)) {
+    const it = (k, label, p) => x.o[k] && p != null ? secBtn(payload(f, `b:${k}`, label, { t: 'b', k, p }, p)) : '';
+    const H = x.cizgi?.h, T = x.cizgi?.t;
+    grs = [['Maç sonucu', it('ms1', `${f.home.n} kazanır`, f.pr.ms1) + it('ms2', `${f.away.n} kazanır`, f.pr.ms2)],
+      H != null ? [`Handikap (${esc(f.home.n)} ${isaretli(H)})`, it(`h:${H}:1`, `${f.home.n} ${isaretli(H)}`, basketOlasilik(f, `h:${H}:1`)) + it(`h:${H}:2`, `${f.away.n} ${isaretli(-H)}`, basketOlasilik(f, `h:${H}:2`))] : null,
+      T != null ? [`Toplam sayı ${tr(T, 1)}`, it(`t:${T}:a`, `Toplam ${tr(T, 1)} Alt`, basketOlasilik(f, `t:${T}:a`)) + it(`t:${T}:u`, `Toplam ${tr(T, 1)} Üst`, basketOlasilik(f, `t:${T}:u`))] : null].filter(g => g && g[1]);
+  } else {
+    const pr = probsOf(f);
+    grs = IDD_FUT.map(([n, ks]) => [n, ks.filter(k => x.o[k] && pr[k] != null).map(k => secBtn(payload(f, `s:${k}`, labelOf(k), { t: 's', k }, pr[k]))).join('')]).filter(g => g[1]);
+  }
+  if (!grs.length) return '';
+  return `<section class="kart grup genis iddaa-k"><h3>iddaa oranları <small>Yüzde: modelin olasılığı · adil oran · iddaa oranı</small></h3>
+    <div class="idd-gruplar">${grs.map(([n, h]) => `<div class="idd-grup"><h4 class="alt-bas">${esc(n)}</h4><div class="izgara ${(h.match(/data-sel/g) || []).length === 3 ? 'uc' : 'iki'}">${h}</div></div>`).join('')}</div>${not}</section>`;
+}
+function iddaaDoldur(root = document) {
+  const I = iddaaHazir(); if (!I) return;
+  const bol = root.querySelector('#iddaaBolum:not([data-dolu])') || (root.id === 'iddaaBolum' && !root.dataset.dolu ? root : null);
+  if (bol) { bol.dataset.dolu = '1'; load('fikstur').then(d => { const f = d.fixtures.find(y => y.id === bol.dataset.fid); if (f) { bol.innerHTML = iddaaBolumHtml(f, I.m[f.id]); iddaaDoldur(bol); } }); }
+  for (const b of root.querySelectorAll('.sec[data-sel], .sc[data-sel]')) {
+    if (b.querySelector('.idd')) continue;
+    const pl = reg.get(b.dataset.sel), k = iddKey(pl), o = k && I.m[pl.fid]?.o[k]; if (!o) continue;
+    const deger = pl.p > 0 && o * pl.p > 1.03; // iddaa oranı adil orandan en az %3 yüksek
+    const el = document.createElement('span'); el.className = 'idd' + (deger ? ' deger' : '');
+    el.title = deger ? 'iddaa oranı modelin adil oranından yüksek' : 'iddaa oranı'; el.textContent = (b.classList.contains('sec') ? 'iddaa ' : '') + tr(o);
+    (b.querySelector('.alt3') || b).append(el);
+  }
+  for (const el of root.querySelectorAll('[data-idd]:not([data-dolu])')) {
+    const x = I.m[el.dataset.idd]; el.dataset.dolu = '1'; if (!x) continue;
+    const o = x.o, h = [['1', o.ms1], ['X', o.msx], ['2', o.ms2]].filter(([, v]) => v);
+    if (!h.length) continue;
+    el.innerHTML = `<span class="idd-k">iddaa</span>${h.map(([n, v]) => `<span>${n} <b>${tr(v)}</b></span>`).join('')}${x.cizgi?.t != null ? `<span>Toplam <b>${tr(x.cizgi.t, 1)}</b></span>` : ''}`;
+  }
+}
+function iddaaBaslat() {
+  iddaaDoldur();
+  if (!document.querySelector('[data-idd], #iddaaBolum, [data-sel]')) return;
+  load('fikstur').then(d => iddaaYukle(d.fixtures, kadinLig)).then(() => iddaaDoldur()).catch(e => {
+    console.warn('iddaa oranları alınamadı:', e);
+    const b = $('#iddaaBolum:not([data-dolu])'); if (b) { b.dataset.dolu = '1'; b.innerHTML = '<section class="kart grup iddaa-k"><h3>iddaa oranları</h3><p class="soluk" style="margin:0;font-size:14px">iddaa bülteni şu an alınamadı. Sayfayı biraz sonra yenile.</p></section>'; }
+  });
 }
 
 function macKart(f) {
@@ -213,28 +274,35 @@ function macKart(f) {
         <div class="tk">${arma(f.away)}<span class="ad">${esc(f.away.n)}</span>${formHtml(f.form.a)}<span class="xg" title="${bek[2]}">${bek[1]}</span></div>
       </div>
       ${cubuk}
+      <div class="idd-satir" data-idd="${f.id}"></div>
     </a>
     <div class="secimler">${bas ? (canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı skor yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
     <div class="mk-alt"><span>${alt}</span><a href="#/mac/${f.id}">Tüm marketler ›</a></div>
   </article>`;
 }
-const suzulen = fixtures => fixtures.filter(f => katUygun(f, katFiltre) && (ligFiltre === 'hepsi' || f.lg === ligFiltre));
+const suzulen = fixtures => fixtures.filter(f => katUygun(f) && (ligFiltre === 'hepsi' || f.lg === ligFiltre) && araUygun(f));
 function fixtureList(fixtures) {
-  const fs = suzulen(fixtures);
-  if (!fs.length) return `<p class="soluk">Bu seçimde önümüzdeki günlerde maç görünmüyor.</p>`;
+  const fs = suzulen(fixtures), q = araQ.trim();
+  if (!fs.length) return q
+    ? `<div class="ara-bos"><p>“${esc(q)}” için maç bulunamadı.</p><p class="soluk">Takımın kısa adını dene (ör. “Fener”, “Lakers”) ya da branş ve lig seçimini “Tümü” yap.</p><button type="button" class="tam" data-aratemizle>Aramayı temizle</button></div>`
+    : `<p class="soluk">Bu seçimde önümüzdeki günlerde maç görünmüyor.</p>`;
   const days = new Map();
   for (const f of fs.slice(0, macLimit)) { const k = fGun.format(new Date(f.date)); if (!days.has(k)) days.set(k, []); days.get(k).push(f); }
-  return [...days].map(([d, list]) => `<h3 class="gun-bas">${esc(d)}</h3><div class="maclar">${list.map(macKart).join('')}</div>`).join('') +
+  return (q ? `<p class="ara-sonuc" role="status">“${esc(q)}” · ${fs.length} maç bulundu</p>` : '') + [...days].map(([d, list]) => `<h3 class="gun-bas">${esc(d)}</h3><div class="maclar">${list.map(macKart).join('')}</div>`).join('') +
     (fs.length > macLimit ? `<button type="button" class="tam" id="dahaFazla" style="margin-top:18px">Daha fazla göster · ${fs.length - macLimit} maç daha</button>` : '');
 }
 function ligSecHtml(fixtures) {
-  const say = new Map(); for (const f of fixtures) if (katUygun(f, katFiltre)) say.set(f.lg, (say.get(f.lg) || 0) + 1);
+  const say = new Map(); for (const f of fixtures) if (katUygun(f)) say.set(f.lg, (say.get(f.lg) || 0) + 1);
   const ops = ids => ids.filter(id => say.has(id)).map(id => `<option value="${id}"${ligFiltre === id ? ' selected' : ''}>${esc(lgAd(id))} (${say.get(id)})</option>`).join('');
   const ids = Object.keys(LIG), fut = ops(ids.filter(id => !LIG[id].sp)), bas = ops(ids.filter(id => LIG[id].sp === 'b'));
   return `<option value="hepsi">Tüm ligler (${[...say.values()].reduce((a, b) => a + b, 0)})</option>${fut ? `<optgroup label="Futbol">${fut}</optgroup>` : ''}${bas ? `<optgroup label="Basketbol">${bas}</optgroup>` : ''}`;
 }
-const katCipHtml = fixtures => KATLAR.map(([id, n]) => `<button type="button" class="cip${katFiltre === id ? ' aktif' : ''}" data-kat="${id}">${n} <small>${fixtures.filter(f => katUygun(f, id)).length}</small></button>`).join('');
-function macYenile(d, hepsi) { if (hepsi) { $('#katCip').innerHTML = katCipHtml(d.fixtures); $('#ligSec').innerHTML = ligSecHtml(d.fixtures); } $('#macListe').innerHTML = fixtureList(d.fixtures); }
+const bransHtml = fixtures => BRANSLAR.map(([id, n, ik]) => `<button type="button" class="brans-d${bransFiltre === id ? ' aktif' : ''}" data-brans="${id}" aria-pressed="${bransFiltre === id}">${ik}<span>${n}</span><small>${fixtures.filter(f => katUygun(f, id)).length}</small></button>`).join('');
+const geceHtml = fixtures => `<button type="button" class="cip${geceFiltre ? ' aktif' : ''}" data-gece aria-pressed="${geceFiltre}">Gece maçları <small>${fixtures.filter(f => bransUygun(f, bransFiltre) && geceMi(f)).length}</small></button>`;
+function macYenile(d, hepsi) {
+  if (hepsi) { $('#bransSec').innerHTML = bransHtml(d.fixtures); $('#geceCip').innerHTML = geceHtml(d.fixtures); $('#ligSec').innerHTML = ligSecHtml(d.fixtures); }
+  $('#macListe').innerHTML = fixtureList(d.fixtures); iddaaDoldur($('#macListe'));
+}
 async function pageHome() {
   const [d, meta] = await Promise.all([load('fikstur'), load('meta')]);
   const nF = meta.leagues.filter(l => !l.sp).length, nB = meta.leagues.filter(l => l.sp === 'b').length;
@@ -254,9 +322,12 @@ async function pageHome() {
       <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const pl = pickPayload(f, l); return `<div class="kart banko"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     ${(d.surprizler || []).length ? `<section class="bolum"><div class="bolum-bas"><h2>Sürpriz adayları</h2><a class="soluk" href="#/karne">Sürpriz karnesi ›</a></div>
       <div class="serit">${d.surprizler.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const dog = f.sur.dog === 'h' ? f.home : f.away; const pl = payload(f, `s:${l.k}`, `${dog.n} kazanır (${l.label})`, { t: 's', k: l.k }, l.p); return `<div class="kart banko sur"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(dog.n)} kazanır</span><span class="neden-kisa">${esc(l.why || 'Favori sanıldığı kadar önde değil.')}</span><div class="satir"><span class="yuzde y-dus">${pct(l.p)} <small>oran ${oran(l.p)}</small></span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
-    <section class="bolum"><div class="bolum-bas"><h2>Maçlar</h2><span class="soluk">Saatler Türkiye saatiyle</span></div>
-      <div class="cipler" id="katCip">${katCipHtml(d.fixtures)}</div>
-      <label class="lig-sec"><span>Lig</span><select id="ligSec" aria-label="Lig seç">${ligSecHtml(d.fixtures)}</select></label>
+    <section class="bolum" id="maclar"><div class="bolum-bas"><h2>Maçlar</h2><span class="soluk">Saatler Türkiye saatiyle</span></div>
+      <div class="arac">
+        <div class="brans" id="bransSec" role="group" aria-label="Branş seç">${bransHtml(d.fixtures)}</div>
+        <label class="ara"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><input id="macAra" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Takım veya lig ara" aria-label="Maç ara" value="${esc(araQ)}"><button type="button" class="ara-sil" data-aratemizle aria-label="Aramayı temizle"${araQ ? '' : ' hidden'}>×</button></label>
+      </div>
+      <div class="filtre-satir"><span id="geceCip">${geceHtml(d.fixtures)}</span><label class="lig-sec"><span>Lig</span><select id="ligSec" aria-label="Lig seç">${ligSecHtml(d.fixtures)}</select></label></div>
       <div id="macListe">${fixtureList(d.fixtures)}</div>
     </section>`;
 }
@@ -281,6 +352,7 @@ function pageMatchB(f, tab) {
       ${zayifNot(f)}
       <section class="kart grup genis hukum"><h3>Başkanın hükmü</h3><p class="hukum-yazi">${esc(f.hukum)}</p></section>
       <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
+      <div class="genis" id="iddaaBolum" data-fid="${f.id}"></div>
       ${grup('bms')}${grup('bpiyasa')}
       <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
         <span class="l">${tr(f.b.eh, 1)}</span><span class="o">Sayı</span><span class="r">${tr(f.b.ea, 1)}</span>
@@ -322,6 +394,7 @@ async function pageMatch(id, tab = 'ozet') {
       ${zayifNot(f)}
       ${f.sur ? hukumHtml(f) : ''}
       <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
+      <div class="genis" id="iddaaBolum" data-fid="${f.id}"></div>
       <section class="kart grup"><h3>Analiz</h3><ul class="notlar">${f.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
       <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
         ${[['Gol', f.m.lh, f.m.la], ...(f.cnt ? [['Şut', f.cnt.sh.h, f.cnt.sh.a], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a], ['Korner', f.cnt.cor.h, f.cnt.cor.a], ['Kart', f.cnt.card.h, f.cnt.card.a]] : [])].map(([n, a, b]) => `<span class="l">${tr(a, 1)}</span><span class="o">${n}</span><span class="r">${tr(b, 1)}</span>`).join('')}
@@ -925,6 +998,7 @@ async function route() {
   try {
     const html = !p ? await pageHome() : p === 'mac' ? await pageMatch(a, b) : p === 'kuponlar' ? await pageCoupons() : p === 'lig' ? await (a ? pageLeague(a, b) : pageLeagues()) : p === 'takim' ? await pageTeam(a) : p === 'karne' ? await pageKarne() : p === 'yontem' ? await pageMethod() : p === 'canli' ? await pageLive(a) : p === 'analiz' ? await pageAnaliz() : await pageHome();
     main.innerHTML = html; if (p === 'analiz') analizKupon();
+    iddaaBaslat();
   } catch (e) { console.error(e); main.innerHTML = `<p class="soluk">Veri yüklenemedi. Sayfayı yenilemeyi dene.</p>`; }
   const akt = $('.sekme.aktif'); if (akt) akt.parentElement.scrollLeft = akt.offsetLeft - 16;
   const base = parts.slice(0, 2).join('/');
@@ -940,7 +1014,9 @@ document.addEventListener('click', e => {
     if (all) slip = slip.filter(l => !legs.some(x => x.key === l.key)); else for (const l of legs) if (!inSlip(l.key)) slip.push(l);
     saveSlip(); renderSlip(); syncSel(); toast(all ? 'Kupondan çıkarıldı' : `${legs.length} seçim kupona eklendi`); return;
   }
-  const kt = e.target.closest('[data-kat]'); if (kt) { katFiltre = kt.dataset.kat; ligFiltre = 'hepsi'; macLimit = 30; load('fikstur').then(d => macYenile(d, true)); return; }
+  const br = e.target.closest('[data-brans]'); if (br) { bransFiltre = br.dataset.brans; if (ligFiltre !== 'hepsi' && !bransUygun({ sp: LIG[ligFiltre]?.sp }, bransFiltre)) ligFiltre = 'hepsi'; macLimit = 30; load('fikstur').then(d => macYenile(d, true)); return; }
+  if (e.target.closest('[data-gece]')) { geceFiltre = !geceFiltre; macLimit = 30; load('fikstur').then(d => macYenile(d, true)); return; }
+  if (e.target.closest('[data-aratemizle]')) { araQ = ''; const i = $('#macAra'); if (i) { i.value = ''; i.focus(); } $('.ara-sil')?.setAttribute('hidden', ''); macLimit = 30; load('fikstur').then(d => macYenile(d)); return; }
   const ck = e.target.closest('[data-ckat]'); if (ck) { canliKat = ck.dataset.ckat; canliTum = false; canliCiz?.(); return; }
   if (e.target.closest('#canliTum')) { canliTum = true; canliCiz?.(); return; }
   if (e.target.closest('#dahaFazla')) { macLimit += 30; load('fikstur').then(d => macYenile(d)); return; }
@@ -962,8 +1038,10 @@ document.addEventListener('click', e => {
   }
 });
 
+let araT;
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'macAra') { araQ = t.value; macLimit = 30; $('.ara-sil')?.toggleAttribute('hidden', !araQ); clearTimeout(araT); araT = setTimeout(() => load('fikstur').then(d => macYenile(d)), 120); return; }
   if (t.id === 'anAra') { anQ = t.value; load('fikstur').then(d => { $('#anSonuc').innerHTML = anSonucHtml(d, anQ); }); }
   else if (t.id === 'anOran') { try { localStorage.setItem('bb-oran', t.value); } catch { /* özel sekme */ } anHukumCiz(); }
   else if (t.id === 'anCizgi') load('fikstur').then(d => { const f = d.fixtures.find(x => x.id === anMac); if (f) $('#anCizgiSonuc').innerHTML = anCizgiHtml(f, t.dataset.tur, t.value.trim() ? sayiOku(t.value) ?? NaN : null); });
