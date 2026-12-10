@@ -184,7 +184,7 @@ function popKart({ f, neden }, sira) {
   if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
   else if (x) { const pl = pickPayload(f, x); alt = `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }
   else alt = '';
-  return `<article class="kart pop${sira === 1 ? ' bir' : ''}">
+  return `<article class="kart pop${sira === 1 ? ' bir' : ''}" data-sp="${b ? "b" : "f"}">
     <a class="pop-link" href="#/mac/${f.id}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
       <div class="pop-ust"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="etiket lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       <div class="pop-tk">
@@ -267,7 +267,7 @@ function macKart(f) {
       </div>
       <div class="cubuk-ack"><span>MS 1</span><span>X</span><span>MS 2</span></div>`;
   const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
-  return `<article class="kart mk">
+  return `<article class="kart mk" data-sp="${b ? "b" : "f"}">
     <a href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
       <div class="mk-ust"><span class="etiket lig">${esc(lgAd(f.lg))}</span>${popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : ''}${f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : ''}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       <div class="takimlar">
