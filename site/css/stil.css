@@ -652,3 +652,15 @@ th { font-size: 12px; }
 }
 @media (max-width: 380px) { .sayi { padding: 2px 10px; } .sayi b { font-size: 30px; } }
 @media (prefers-reduced-motion: reduce) { .mk, .mk:hover { transition: none; transform: none; } }
+
+/* karne: seçimlerin gerekçesi */
+.gerekce-ac { grid-column: 1 / -1; margin-top: 2px; }
+.gerekce-ac summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 650; color: var(--vurgu); }
+.gerekce-ac summary::-webkit-details-marker { display: none; }
+.gerekce-ac summary::after { content: '›'; font-size: 16px; line-height: 1; transition: transform .15s; }
+.gerekce-ac[open] summary::after { transform: rotate(90deg); }
+.gerekce-ac > p, .gerekce-ac ul { margin: 8px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--yazi2); }
+.gerekce-ac > p { padding: 10px 12px; border-radius: 10px; background: var(--panel2); color: var(--yazi); }
+.gerekce-ac ul { display: grid; gap: 8px; padding: 0; list-style: none; }
+.gerekce-ac li b { display: block; font-size: 13px; color: var(--yazi); }
+.gerekce-ac li b.yesil { color: var(--yesil); } .gerekce-ac li b.kirmizi { color: var(--kirmizi); }

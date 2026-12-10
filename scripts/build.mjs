@@ -518,7 +518,7 @@ for (const fx of allFixtures) {
     const hh = history[fx.id]; if (hh && !hh.picks.some(x => x.tag === 'sürpriz')) hh.picks.push({ t: 's', k, label: pick.label, p: pick.p, tag: 'sürpriz' });
   }
   // canlı ekran için: maç başladıktan sonra fikstürden düşse de maç öncesi beklentiler saklanır
-  if (history[fx.id]) history[fx.id].live = { home: fx.home, away: fx.away, venue: fx.venue, m: fx.m, cnt: fx.cnt, pr: fx.pr };
+  if (history[fx.id]) { history[fx.id].live = { home: fx.home, away: fx.away, venue: fx.venue, m: fx.m, cnt: fx.cnt, pr: fx.pr }; history[fx.id].hukum = fx.hukum; }
 }
 const surprizler = allFixtures.filter(f => f.sur && f.kupon !== false && (f.sur.lvl === 'yüksek' || f.sur.lvl === 'orta')).sort((a, b) => (b.sur.lvl === 'yüksek') - (a.sur.lvl === 'yüksek') || b.sur.pS - a.sur.pS);
 

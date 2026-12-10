@@ -110,7 +110,7 @@ export async function buildBasket({ ROOT, OUT, NOW, history, meta }) {
         h2h: prev.map(g => ({ d: g.date, hn: g.home.name, an: g.away.name, hs: g.home.score, as: g.away.score })),
       };
       fixtures.push(fx); nfx++;
-      history[f.id] = { id: f.id, sp: 'b', lg: lg.id, date: f.date, h: H.name, a: A.name, hid: H.id, aid: A.id, at: new Date(NOW).toISOString(), pr: fx.pr, live: { sp: 'b', home: fx.home, away: fx.away, venue: fx.venue, b: fx.b, pr: fx.pr }, picks: top.slice(0, 4).map(x => ({ t: 'b', k: x.k, label: x.label, p: x.p, tag: x.tag })) };
+      history[f.id] = { id: f.id, sp: 'b', lg: lg.id, date: f.date, h: H.name, a: A.name, hid: H.id, aid: A.id, at: new Date(NOW).toISOString(), pr: fx.pr, live: { sp: 'b', home: fx.home, away: fx.away, venue: fx.venue, b: fx.b, pr: fx.pr }, hukum, picks: top.slice(0, 4).map(x => ({ t: 'b', k: x.k, label: x.label, p: x.p, tag: x.tag })) };
     }
 
     // lig ve takım dosyaları
