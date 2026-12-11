@@ -7,10 +7,8 @@ on:
     - cron: '23 */4 * * *'   # 4 saatte bir
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+# Varsayılan izin yok; her iş yalnız ihtiyacını alır.
+permissions: {}
 
 concurrency:
   group: yayin
@@ -20,9 +18,15 @@ jobs:
   derle:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write   # önbelleği "veri" dalına yazmak için
+      pages: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Eylemler sürüm etiketine değil commit kimliğine sabit (etiket sonradan değiştirilemesin)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # dış veriyi işleyen betikler depo jetonunu görmesin
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -57,7 +61,9 @@ jobs:
           git init -q -b veri
           git add .
           git -c user.name="bahis-baskani-bot" -c user.email="actions@users.noreply.github.com" commit -qm "veri $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" veri
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" veri
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Site paketini hazırla (algowai.shop kopyası bunu çeker)
         run: |
@@ -73,20 +79,23 @@ jobs:
           mv ../paket.zip paket.zip
           ls -la paket.zip
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: site
 
   yayinla:
     needs: derle
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.yayin.outputs.page_url }}
     steps:
       - id: yayin
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 
       - name: algowai.shop kopyasını güncelle
         run: |

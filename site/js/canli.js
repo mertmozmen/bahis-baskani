@@ -24,7 +24,7 @@ export function parseEvent(e) {
   const period = st.period || 0, ht = ty.name === 'STATUS_HALFTIME';
   let min = Math.floor((st.clock || 0) / 60);
   if (period === 1) min = Math.min(min, 46); else if (period >= 2) min = clamp(min, 45, 94);
-  return { id: e.id, date: e.date, state: ty.state || 'pre', done: !!ty.completed, ht, period, min, clock: ht ? 'Devre' : ty.state === 'post' ? 'Bitti' : (st.displayClock || ''), detail: ty.shortDetail || '', h, a, goals };
+  return { id: String(e.id ?? '').replace(/[^A-Za-z0-9_-]/g, ''), date: e.date, state: ty.state || 'pre', done: !!ty.completed, ht, period, min, clock: ht ? 'Devre' : ty.state === 'post' ? 'Bitti' : (st.displayClock || ''), detail: ty.shortDetail || '', h, a, goals };
 }
 
 // Kalan gol beklentisi

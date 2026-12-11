@@ -19,7 +19,7 @@ export function parseEventB(e, qLen = 12) {
   let rem = reg;
   if (ty.state === 'in') rem = ht ? reg / 2 : per <= 4 ? (4 - per) * qLen + Math.min(qLen, (st.clock || 0) / 60) : Math.min(5, (st.clock || 0) / 60);
   else if (ty.state === 'post') rem = 0;
-  return { id: 'e' + e.id, sp: 'b', date: e.date, state: ty.state || 'pre', done: !!ty.completed, ht, period: per, ot: per > 4, rem, reg,
+  return { id: 'e' + String(e.id ?? '').replace(/[^A-Za-z0-9_-]/g, ''), sp: 'b', date: e.date, state: ty.state || 'pre', done: !!ty.completed, ht, period: per, ot: per > 4, rem, reg,
     clock: ty.state === 'post' ? 'Bitti' : ht ? 'Devre' : per > 4 ? `Uz. ${saat}` : per ? `${per}. çeyrek ${saat}` : '', h, a };
 }
 

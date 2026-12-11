@@ -5,9 +5,14 @@
 declare(strict_types=1);
 header('Content-Type: text/plain; charset=utf-8');
 header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('X-Robots-Tag: noindex');
+if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) { http_response_code(405); header('Allow: GET, HEAD'); exit("yalnizca GET\n"); }
 set_time_limit(150);
 
 const KAYNAK = 'https://mertmozmen.github.io/bahis-baskani/paket.zip';
+const TEK_DOSYA_EN_COK = 40 * 1024 * 1024;   // açılmış tek dosya
+const TOPLAM_EN_COK = 400 * 1024 * 1024;     // açılmış paketin tamamı (zip bombasına karşı)
 const IZINLI = '~^(index\.html|(css|js|img|data)/[A-Za-z0-9._/-]+\.(html|css|js|json|svg|png|webp|jpg|ico))$~';
 $kok = __DIR__;
 $durum = dirname(__DIR__) . '/.guncelle'; // web kökünün dışında
@@ -65,13 +70,18 @@ $yaz = function (string $ad) use ($zip, $kok): bool {
     return rename($gecici, $hedef); // dosya başına atomik
 };
 
-$adlar = [];
+$adlar = []; $toplam = 0;
 for ($i = 0; $i < $zip->numFiles; $i++) {
-    $ad = $zip->getNameIndex($i);
+    $st = $zip->statIndex($i) ?: [];
+    $ad = $st['name'] ?? false;
     if ($ad === false || str_ends_with($ad, '/')) { continue; }
-    if (str_contains($ad, '..') || !preg_match(IZINLI, $ad)) { continue; }
+    if (str_contains($ad, '..') || str_contains($ad, "\0") || str_starts_with($ad, '/') || !preg_match(IZINLI, $ad)) { continue; }
+    $boy = (int) ($st['size'] ?? 0);
+    if ($boy > TEK_DOSYA_EN_COK) { continue; }
+    $toplam += $boy;
     $adlar[] = $ad;
 }
+if ($toplam > TOPLAM_EN_COK) { $zip->close(); @unlink($tmp); http_response_code(502); exit("paket acilinca cok buyuk\n"); }
 // meta.json ve index.html en sona: yarım güncellemede eski sayfa eski veriyle kalır
 usort($adlar, fn($a, $b) => (int) in_array($a, ['data/meta.json', 'index.html'], true) <=> (int) in_array($b, ['data/meta.json', 'index.html'], true));
 $n = 0; $basarisiz = 0;

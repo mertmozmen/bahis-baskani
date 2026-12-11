@@ -25,15 +25,17 @@ const sayi = (x, d = 1) => tr(x, d);
 const isaretli = x => (x > 0 ? '+' : x < 0 ? '−' : '') + tr(Math.abs(x), 1);
 
 const cache = {};
-const load = name => (cache[name] ??= fetch(`data/${name}.json`).then(r => { if (!r.ok) throw new Error(name); return r.json(); }));
+const ADIK = /^[A-Za-z0-9_.-]{1,80}$/, guvenliAd = x => ADIK.test(x) && !x.includes('..');
+const load = name => (cache[name] ??= (name.split('/').every(guvenliAd) ? fetch(`data/${name}.json`) : Promise.reject(new Error('geçersiz ad'))).then(r => { if (!r.ok) throw new Error(name); return r.json(); }));
 const stCache = new Map();
 const statesOf = f => { if (!stCache.has(f.id)) stCache.set(f.id, buildStates(f.m)); return stCache.get(f.id); };
 const prCache = new Map();
 const probsOf = f => { if (!prCache.has(f.id)) prCache.set(f.id, allProbs(statesOf(f))); return prCache.get(f.id); };
 
 const arma = (t, cls = '') => t.logo
-  ? `<img class="arma ${cls}" src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`
+  ? `<img class="arma ${cls}" src="${esc(t.logo)}" alt="" loading="lazy">`
   : `<span class="arma arma-yok ${cls}">${esc((t.n || '?').slice(0, 2).toUpperCase())}</span>`;
+document.addEventListener('error', e => { if (e.target instanceof HTMLImageElement && e.target.classList.contains('arma')) e.target.style.visibility = 'hidden'; }, true);
 const formHtml = s => `<span class="form" title="Son 5 maç (en yeni solda)">${[...(s || '')].map(c => `<i class="${c}"></i>`).join('')}</span>`;
 
 // ---- kupon durumu ---------------------------------------------------------------
@@ -50,7 +52,7 @@ function pickPayload(f, x) {
   if (x.t === 'pg' || (x.t === 'p' && x.kind === 'gol')) return payload(f, `p:${x.pid}:gol`, x.label, { t: 'pg', side: x.side, q: x.q }, x.p ?? (1 - Math.exp(-(x.side === 'h' ? f.m.lh : f.m.la) * x.q)));
   return payload(f, `p:${x.pid}:${x.kind}`, x.label, { t: 'i', p: x.p }, x.p);
 }
-function selAttr(pl) { const id = 'r' + (++regN); reg.set(id, pl); return `data-sel="${id}" aria-pressed="${inSlip(pl.key)}"`; }
+function selAttr(pl) { const id = 'r' + (++regN); reg.set(id, pl); return `data-sel="${esc(id)}" aria-pressed="${inSlip(pl.key)}"`; }
 const secBtn = (pl, etiket) => `<button type="button" class="sec ${pcls(pl.p)}${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>
   <span class="ad">${etiket ? `<span class="etiket ${etiket === 'güvenli' ? 'yesil' : etiket === 'oyuncu' ? 'mavi' : etiket === 'riskli' || etiket === 'sürpriz' ? 'kirmizi' : 'altin'}">${esc(etiket)}</span> ` : ''}${esc(pl.label)}</span>
   <span class="alt3"><span class="yz">${pct(pl.p)}</span><span class="oran" title="Adil oran">${oran(pl.p)}</span></span><i class="dolgu" style="width:${Math.round(pl.p * 100)}%"></i></button>`;
@@ -111,7 +113,7 @@ function toggle(pl) {
 }
 function syncSel() { for (const b of document.querySelectorAll('[data-sel]')) { const pl = reg.get(b.dataset.sel); const on = !!pl && inSlip(pl.key); b.classList.toggle('secili', on); b.setAttribute('aria-pressed', on); } for (const b of document.querySelectorAll('[data-kupon]')) { const legs = regMulti.get(b.dataset.kupon) || []; const all = legs.length && legs.every(l => inSlip(l.key)); b.classList.toggle('dolu', all); b.textContent = all ? 'Kuponda ✓' : b.dataset.yazi; } }
 const regMulti = new Map();
-const multiBtn = (legs, yazi = 'Kuponuma ekle', cls = 'tam') => { const id = 'm' + (++regN); regMulti.set(id, legs); const all = legs.every(l => inSlip(l.key)); return `<button type="button" class="${cls}${all ? ' dolu' : ''}" data-kupon="${id}" data-yazi="${esc(yazi)}">${all ? 'Kuponda ✓' : esc(yazi)}</button>`; };
+const multiBtn = (legs, yazi = 'Kuponuma ekle', cls = 'tam') => { const id = 'm' + (++regN); regMulti.set(id, legs); const all = legs.every(l => inSlip(l.key)); return `<button type="button" class="${cls}${all ? ' dolu' : ''}" data-kupon="${esc(id)}" data-yazi="${esc(yazi)}">${all ? 'Kuponda ✓' : esc(yazi)}</button>`; };
 let toastT; function toast(m) { const el = $('#bildirim'); el.textContent = m; el.classList.add('acik'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('acik'), 1700); }
 
 function openSlip() { $('#kupon').hidden = false; $('#perde').hidden = false; document.body.style.overflow = 'hidden'; history.pushState({ kupon: 1 }, ''); $('#kuponKapat').focus(); }
@@ -178,17 +180,17 @@ function populerMaclar(fixtures, adet = 6) {
 function popKart({ f, neden }, sira) {
   const b = basket(f), bas = basladi(f), canliVar = !canliYok(f.lg), x = f.top[0];
   let alt;
-  if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
+  if (bas) alt = canliVar ? `<a class="sc" href="#/canli/${esc(f.id)}">Canlı ekran ›</a>` : `<span class="sc pasif">Maç başladı</span>`;
   else if (x) { const pl = pickPayload(f, x); alt = `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>${esc(x.label)} <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }
   else alt = '';
   return `<article class="kart pop mk${sira === 1 ? ' bir' : ''}" data-sp="${b ? 'b' : 'f'}" ${renkAttr(f)}>
-    <a class="pop-link" href="#/mac/${f.id}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
+    <a class="pop-link" href="#/mac/${esc(f.id)}" aria-label="${sira}. popüler maç: ${esc(f.home.n)} – ${esc(f.away.n)} analizi">
       <div class="mk-bant"><span class="pop-sira" aria-hidden="true">${sira}</span><span class="lig">${esc(lgAd(f.lg))}</span><span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       ${karsiHtml(f)}
       ${skorbordHtml(f)}
       ${neden.length ? `<div class="pop-neden">${neden.slice(0, 2).map(([c, t]) => `<span class="etiket ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
     </a>
-    <div class="pop-alt">${alt}<a href="#/mac/${f.id}">Analiz ›</a></div>
+    <div class="pop-alt">${alt}<a href="#/mac/${esc(f.id)}">Analiz ›</a></div>
   </article>`;
 }
 function populerHtml(fixtures) {
@@ -312,10 +314,10 @@ function skorbordHtml(f) {
   const s = b ? [['1', 'ms1', pr.ms1, 'c1'], ['2', 'ms2', pr.ms2, 'c2']] : [['1', 'ms1', pr.ms1, 'c1'], ['X', 'msx', pr.msx, 'cx'], ['2', 'ms2', pr.ms2, 'c2']];
   const enb = Math.max(...s.map(x => x[2] || 0));
   const ack = b ? `Kazanma olasılıkları: ${esc(f.home.n)} ${pct(pr.ms1)}, ${esc(f.away.n)} ${pct(pr.ms2)}` : `Maç sonucu olasılıkları: ev ${pct(pr.ms1)}, beraberlik ${pct(pr.msx)}, deplasman ${pct(pr.ms2)}`;
-  return `<div class="sb${b ? ' iki' : ''}" data-idd="${f.id}" role="group" aria-label="${ack}">
+  return `<div class="sb${b ? ' iki' : ''}" data-idd="${esc(f.id)}" role="group" aria-label="${ack}">
         <span class="sb-b"></span>${s.map(([n, , , c]) => `<span class="sb-n ${c}">${n}</span>`).join('')}
         <span class="sb-b">Olasılık</span>${s.map(([, , p]) => `<b class="sb-y${p === enb ? ' fav' : ''}">${pct(p)}</b>`).join('')}
-        <span class="sb-b sb-i">iddaa</span>${s.map(([, k, p]) => `<i class="sb-i" data-o="${k}" data-p="${p}">–</i>`).join('')}
+        <span class="sb-b sb-i">iddaa</span>${s.map(([, k, p]) => `<i class="sb-i" data-o="${esc(k)}" data-p="${p}">–</i>`).join('')}
         <div class="sb-cubuk" aria-hidden="true">${s.map(([, , p, c]) => `<span class="${c}" style="flex:${p}"></span>`).join('')}</div>
       </div>`;
 }
@@ -324,13 +326,13 @@ function macKart(f) {
   const alt = b ? (f.rec?.h && f.rec?.a ? `${esc(f.home.s || '')} ${f.rec.h} · ${esc(f.away.s || '')} ${f.rec.a}` : '') : f.rank.h && f.rank.a ? `${f.rank.h}. – ${f.rank.a}. sıra` : '';
   const etk = (popId.has(f.id) ? '<span class="etiket altin">Popüler</span>' : '') + (f.kupon === false ? '<span class="etiket">model zayıf</span>' : f.sur?.lvl === 'yüksek' ? '<span class="etiket kirmizi">Sürpriz alarmı</span>' : '');
   return `<article class="kart mk" data-sp="${b ? 'b' : 'f'}" ${renkAttr(f)}>
-    <a class="mk-link" href="#/mac/${f.id}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
+    <a class="mk-link" href="#/mac/${esc(f.id)}" aria-label="${esc(f.home.n)} – ${esc(f.away.n)} analizi">
       <div class="mk-bant"><span class="lig">${esc(lgAd(f.lg))}</span>${etk}<span class="saat${bas ? ' canli' : ''}">${bas ? 'Başladı' : fSaat.format(new Date(f.date))}</span></div>
       ${karsiHtml(f)}
       ${skorbordHtml(f)}
     </a>
-    <div class="secimler" aria-label="Başkanın seçimleri">${bas ? (canliVar ? `<a class="sc" href="#/canli/${f.id}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı skor yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span class="sc-ad">${esc(x.label)}</span> <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
-    <div class="mk-alt"><span>${alt}</span><a href="#/mac/${f.id}">Tüm marketler ›</a></div>
+    <div class="secimler" aria-label="Başkanın seçimleri">${bas ? (canliVar ? `<a class="sc" href="#/canli/${esc(f.id)}">Canlı ekran ve maç içi öneriler ›</a>` : `<span class="sc pasif">Maç başladı; bu ligde canlı skor yok</span>`) : xs.map(x => { const pl = pickPayload(f, x); return `<button type="button" class="sc${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span class="sc-ad">${esc(x.label)}</span> <b class="${pcls(x.p)}">${pct(x.p)}</b></button>`; }).join('')}</div>
+    <div class="mk-alt"><span>${alt}</span><a href="#/mac/${esc(f.id)}">Tüm marketler ›</a></div>
   </article>`;
 }
 const suzulen = fixtures => fixtures.filter(f => katUygun(f) && (ligFiltre === 'hepsi' || f.lg === ligFiltre) && araUygun(f));
@@ -346,11 +348,11 @@ function fixtureList(fixtures) {
 }
 function ligSecHtml(fixtures) {
   const say = new Map(); for (const f of fixtures) if (katUygun(f)) say.set(f.lg, (say.get(f.lg) || 0) + 1);
-  const ops = ids => ids.filter(id => say.has(id)).map(id => `<option value="${id}"${ligFiltre === id ? ' selected' : ''}>${esc(lgAd(id))} (${say.get(id)})</option>`).join('');
+  const ops = ids => ids.filter(id => say.has(id)).map(id => `<option value="${esc(id)}"${ligFiltre === id ? ' selected' : ''}>${esc(lgAd(id))} (${say.get(id)})</option>`).join('');
   const ids = Object.keys(LIG), fut = ops(ids.filter(id => !LIG[id].sp)), bas = ops(ids.filter(id => LIG[id].sp === 'b'));
   return `<option value="hepsi">Tüm ligler (${[...say.values()].reduce((a, b) => a + b, 0)})</option>${fut ? `<optgroup label="Futbol">${fut}</optgroup>` : ''}${bas ? `<optgroup label="Basketbol">${bas}</optgroup>` : ''}`;
 }
-const bransHtml = fixtures => BRANSLAR.map(([id, n, ik]) => `<button type="button" class="brans-d${bransFiltre === id ? ' aktif' : ''}" data-brans="${id}" aria-pressed="${bransFiltre === id}">${ik}<span>${n}</span><small>${fixtures.filter(f => katUygun(f, id)).length}</small></button>`).join('');
+const bransHtml = fixtures => BRANSLAR.map(([id, n, ik]) => `<button type="button" class="brans-d${bransFiltre === id ? ' aktif' : ''}" data-brans="${esc(id)}" aria-pressed="${bransFiltre === id}">${ik}<span>${n}</span><small>${fixtures.filter(f => katUygun(f, id)).length}</small></button>`).join('');
 const geceHtml = fixtures => `<button type="button" class="cip${geceFiltre ? ' aktif' : ''}" data-gece aria-pressed="${geceFiltre}">Gece maçları <small>${fixtures.filter(f => bransUygun(f, bransFiltre) && geceMi(f)).length}</small></button>`;
 function macYenile(d, hepsi) {
   if (hepsi) { $('#bransSec').innerHTML = bransHtml(d.fixtures); $('#geceCip').innerHTML = geceHtml(d.fixtures); $('#ligSec').innerHTML = ligSecHtml(d.fixtures); }
@@ -372,9 +374,9 @@ async function pageHome() {
     ${populerHtml(d.fixtures)}
     <div style="margin-top:14px">${anGiris}</div>
     ${d.bankolar.length ? `<section class="bolum"><div class="bolum-bas"><h2>En güvenilir seçimler</h2><a class="soluk" href="#/kuponlar">Hazır kuponlar ›</a></div>
-      <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const pl = pickPayload(f, l); return `<div class="kart banko"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="serit">${d.bankolar.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const pl = pickPayload(f, l); return `<div class="kart banko"><a class="mac" href="#/mac/${esc(f.id)}">${esc(l.match)} ›</a><span class="secim">${esc(l.label)}</span><div class="satir"><span class="yuzde ${pcls(l.p)}">${pct(l.p)}</span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     ${(d.surprizler || []).length ? `<section class="bolum"><div class="bolum-bas"><h2>Sürpriz adayları</h2><a class="soluk" href="#/karne">Sürpriz karnesi ›</a></div>
-      <div class="serit">${d.surprizler.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const dog = f.sur.dog === 'h' ? f.home : f.away; const pl = payload(f, `s:${l.k}`, `${dog.n} kazanır (${l.label})`, { t: 's', k: l.k }, l.p); return `<div class="kart banko sur"><a class="mac" href="#/mac/${f.id}">${esc(l.match)} ›</a><span class="secim">${esc(dog.n)} kazanır</span><span class="neden-kisa">${esc(l.why || 'Favori sanıldığı kadar önde değil.')}</span><div class="satir"><span class="yuzde y-dus">${pct(l.p)} <small>oran ${oran(l.p)}</small></span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
+      <div class="serit">${d.surprizler.map(l => { const f = d.fixtures.find(x => x.id === l.fid); if (!f) return ''; const dog = f.sur.dog === 'h' ? f.home : f.away; const pl = payload(f, `s:${l.k}`, `${dog.n} kazanır (${l.label})`, { t: 's', k: l.k }, l.p); return `<div class="kart banko sur"><a class="mac" href="#/mac/${esc(f.id)}">${esc(l.match)} ›</a><span class="secim">${esc(dog.n)} kazanır</span><span class="neden-kisa">${esc(l.why || 'Favori sanıldığı kadar önde değil.')}</span><div class="satir"><span class="yuzde y-dus">${pct(l.p)} <small>oran ${oran(l.p)}</small></span><button type="button" class="ekle${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}>Kupona ekle</button></div></div>`; }).join('')}</div></section>` : ''}
     <section class="bolum" id="maclar"><div class="bolum-bas"><h2>Maçlar</h2><span class="soluk">Saatler Türkiye saatiyle</span></div>
       <div class="arac">
         <div class="brans" id="bransSec" role="group" aria-label="Branş seç">${bransHtml(d.fixtures)}</div>
@@ -405,7 +407,7 @@ function pageMatchB(f, tab) {
       ${zayifNot(f)}
       <section class="kart grup genis hukum"><h3>Başkanın hükmü</h3><p class="hukum-yazi">${esc(f.hukum)}</p></section>
       <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
-      <div class="genis" id="iddaaBolum" data-fid="${f.id}"></div>
+      <div class="genis" id="iddaaBolum" data-fid="${esc(f.id)}"></div>
       ${grup('bms')}${grup('bpiyasa')}
       <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
         <span class="l">${tr(f.b.eh, 1)}</span><span class="o">Sayı</span><span class="r">${tr(f.b.ea, 1)}</span>
@@ -421,15 +423,15 @@ function pageMatchB(f, tab) {
     <section class="kart mac-bas" ${renkAttr(f)}>
       <div class="ust2"><span class="etiket">${esc(lgAd(f.lg))}</span><span>${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}</span>${f.venue ? `<span>${esc(f.venue)}</span>` : ''}${f.neutral ? '<span>Tarafsız saha</span>' : ''}</div>
       <div class="karsi">
-        <a class="t" href="#/takim/${f.home.id}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rec?.h ? esc(f.rec.h) : ''} ${formHtml(f.form.h)}</span></a>
+        <a class="t" href="#/takim/${esc(f.home.id)}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rec?.h ? esc(f.rec.h) : ''} ${formHtml(f.form.h)}</span></a>
         <div class="orta"><span class="bek">${tr(f.b.eh, 0)} – ${tr(f.b.ea, 0)}</span><small>beklenen sayı</small></div>
-        <a class="t" href="#/takim/${f.away.id}">${arma(f.away, 'b')}<span class="ad">${esc(f.away.n)}</span><span class="alt2">${formHtml(f.form.a)} ${f.rec?.a ? esc(f.rec.a) : ''}</span></a>
+        <a class="t" href="#/takim/${esc(f.away.id)}">${arma(f.away, 'b')}<span class="ad">${esc(f.away.n)}</span><span class="alt2">${formHtml(f.form.a)} ${f.rec?.a ? esc(f.rec.a) : ''}</span></a>
       </div>
       <div class="cubuk" style="margin-bottom:6px"><span class="c1" style="flex:${f.pr.ms1}">${pct(f.pr.ms1)}</span><span class="c2" style="flex:${f.pr.ms2}">${pct(f.pr.ms2)}</span></div>
       <div class="cubuk-ack" style="margin:0"><span>${esc(f.home.n)} kazanır</span><span>${esc(f.away.n)} kazanır</span></div>
     </section>
-    ${basladi(f) ? `<a class="kart grup canli-bant" style="display:block;margin-top:12px" href="#/canli/${f.id}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>` : ''}
-    <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${f.id}/${k}" data-yerinde="1">${n}</a>`).join('')}</div>
+    ${basladi(f) ? `<a class="kart grup canli-bant" style="display:block;margin-top:12px" href="#/canli/${esc(f.id)}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>` : ''}
+    <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
 }
 async function pageMatch(id, tab = 'ozet') {
@@ -443,11 +445,11 @@ async function pageMatch(id, tab = 'ozet') {
   if (tab === 'ozet') {
     const od = f.odds;
     body = `<div class="mac-duzen">
-      ${basladi(f) ? (canliYok(f.lg) ? '<p class="kart grup genis">Bu maç başladı. Bu ligde canlı skor kaynağı yok; aşağıdaki olasılıklar maç öncesine aittir.</p>' : `<a class="kart grup genis canli-bant" href="#/canli/${f.id}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>`) : ''}
+      ${basladi(f) ? (canliYok(f.lg) ? '<p class="kart grup genis">Bu maç başladı. Bu ligde canlı skor kaynağı yok; aşağıdaki olasılıklar maç öncesine aittir.</p>' : `<a class="kart grup genis canli-bant" href="#/canli/${esc(f.id)}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>`) : ''}
       ${zayifNot(f)}
       ${f.sur ? hukumHtml(f) : ''}
       <section class="kart grup genis"><h3>Başkanın seçimleri <small>Yüzde: modelin olasılığı · sağdaki: adil oran</small></h3><div class="izgara">${f.top.map(x => secBtn(pickPayload(f, x), x.tag)).join('')}</div></section>
-      <div class="genis" id="iddaaBolum" data-fid="${f.id}"></div>
+      <div class="genis" id="iddaaBolum" data-fid="${esc(f.id)}"></div>
       <section class="kart grup"><h3>Analiz</h3><ul class="notlar">${f.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
       <section class="kart grup"><h3>Model beklentisi</h3><div class="beklenti">
         ${[['Gol', f.m.lh, f.m.la], ...(f.cnt ? [['Şut', f.cnt.sh.h, f.cnt.sh.a], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a], ['Korner', f.cnt.cor.h, f.cnt.cor.a], ['Kart', f.cnt.card.h, f.cnt.card.a]] : [])].map(([n, a, b]) => `<span class="l">${tr(a, 1)}</span><span class="o">${n}</span><span class="r">${tr(b, 1)}</span>`).join('')}
@@ -481,14 +483,14 @@ async function pageMatch(id, tab = 'ozet') {
     <section class="kart mac-bas" ${renkAttr(f)}>
       <div class="ust2"><span class="etiket">${esc(lgAd(f.lg))}</span><span>${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}</span>${f.venue ? `<span>${esc(f.venue)}</span>` : ''}</div>
       <div class="karsi">
-        <a class="t" href="#/takim/${f.home.id}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rank.h ? f.rank.h + '. sıra' : ''} ${formHtml(f.form.h)}</span></a>
+        <a class="t" href="#/takim/${esc(f.home.id)}">${arma(f.home, 'b')}<span class="ad">${esc(f.home.n)}</span><span class="alt2">${f.rank.h ? f.rank.h + '. sıra' : ''} ${formHtml(f.form.h)}</span></a>
         <div class="orta"><span class="bek">${tr(f.m.lh, 1)} – ${tr(f.m.la, 1)}</span><small>beklenen gol</small></div>
-        <a class="t" href="#/takim/${f.away.id}">${arma(f.away, 'b')}<span class="ad">${esc(f.away.n)}</span><span class="alt2">${formHtml(f.form.a)} ${f.rank.a ? f.rank.a + '. sıra' : ''}</span></a>
+        <a class="t" href="#/takim/${esc(f.away.id)}">${arma(f.away, 'b')}<span class="ad">${esc(f.away.n)}</span><span class="alt2">${formHtml(f.form.a)} ${f.rank.a ? f.rank.a + '. sıra' : ''}</span></a>
       </div>
       <div class="cubuk" style="margin-bottom:6px"><span class="c1" style="flex:${pr.ms1}">${pct(pr.ms1)}</span><span class="cx" style="flex:${pr.msx}">${pct(pr.msx)}</span><span class="c2" style="flex:${pr.ms2}">${pct(pr.ms2)}</span></div>
       <div class="cubuk-ack" style="margin:0"><span>MS 1</span><span>Beraberlik</span><span>MS 2</span></div>
     </section>
-    <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${f.id}/${k}" data-yerinde="1">${n}</a>`).join('')}</div>
+    <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
 }
 
@@ -566,9 +568,9 @@ function parse365(g, lg, adaylar) {
   let f = null, en = 0; const ys = adaylar.filter(x => x.lg === lg.id && Math.abs(+new Date(x.date) - t) <= 25 * 60e3);
   for (const x of ys) { const p = benzer(H.name, x.home.n) + benzer(A.name, x.away.n) + 0.6 * (benzer(H.longName, x.home.n) + benzer(A.longName, x.away.n)); if (p > en) { en = p; f = x; } }
   if (en < 0.9 && ys.length !== 1) f = en >= 0.5 ? f : null;
-  const yan = (c, ft) => ({ id: ft?.id || 'x' + c.id, n: ft?.n || c.name, logo: ft?.logo || null, score: Math.max(0, +c.score || 0) });
+  const yan = (c, ft) => ({ id: ft?.id || 'x' + String(c.id ?? '').replace(/[^A-Za-z0-9_-]/g, ''), n: ft?.n || c.name, logo: ft?.logo || null, score: Math.max(0, +c.score || 0) });
   const h = yan(H, f?.home), a = yan(A, f?.away), ht = state === 'in' && /half ?time|break/i.test(st);
-  const taban = { id: f?.id || 'x' + g.id, lg: lg.id, date: new Date(t).toISOString(), state, done: state === 'post', ht, dis: true };
+  const taban = { id: f?.id || 'x' + String(g.id ?? '').replace(/[^A-Za-z0-9_-]/g, ''), lg: lg.id, date: new Date(t).toISOString(), state, done: state === 'post', ht, dis: true };
   if (lg.sp === 'b') {
     const q = /Q(\d)/i.exec(st), ot = state === 'in' && /ot|over|extra/i.test(st), per = q ? +q[1] : ht ? 2 : /2nd/i.test(st) ? 3 : 1;
     const m = /^(\d+):(\d+)$/.exec(g.gameTimeDisplay || ''), kal = m ? sinir(+m[1] + +m[2] / 60, 0, 10) : 5;
@@ -617,7 +619,7 @@ const GUVEN = { 'yüksek': ['Yüksek güven', 'yesil'], orta: ['Orta güven', 'a
 const hesap = (o, s) => s.sp === 'b' ? onerilerB(o.pre, s, o.names) : oneriler(o.pre, s, o.names);
 function canliKart(d, s) {
   const o = onceki(d, s), r = hesap(o, s), en = r.tiers['yüksek'][0] || r.tiers.orta[0], risk = r.tiers['düşük'][0], b = s.sp === 'b';
-  return `<a class="kart ck" href="#/canli/${s.id}">
+  return `<a class="kart ck" href="#/canli/${esc(s.id)}">
     <div class="mk-ust"><span class="etiket lig">${esc(lgAd(s.lg))}</span><span class="dk canli">${esc(s.clock)}</span></div>
     <div class="ck-skor"><span class="ad">${esc(o.names.h)}</span><b>${s.h.score} – ${s.a.score}</b><span class="ad sag">${esc(o.names.a)}</span></div>
     <div class="cubuk">${b ? `<span class="c1" style="flex:${r.pr.p1}">${pct(r.pr.p1)}</span><span class="c2" style="flex:${r.pr.p2}">${pct(r.pr.p2)}</span>` : `<span class="c1" style="flex:${r.pr.p1}">${pct(r.pr.p1)}</span><span class="cx" style="flex:${r.pr.px}">${pct(r.pr.px)}</span><span class="c2" style="flex:${r.pr.p2}">${pct(r.pr.p2)}</span>`}</div>
@@ -629,12 +631,12 @@ function canliListe(d, tum) {
   const uy = (s, k) => k === 'hepsi' || (k === 'basket') === (s.sp === 'b');
   const list = tum.filter(s => uy(s, canliKat));
   const inn = list.filter(s => s.state === 'in'), pre = list.filter(s => s.state === 'pre'), post = list.filter(s => s.state === 'post').reverse();
-  const satir = s => { const o = onceki(d, s); return `<a class="cs" href="${s.state === 'pre' && o.f ? '#/mac/' + s.id : '#/canli/' + s.id}"><span class="soluk">${s.state === 'pre' ? fSaat.format(new Date(s.date)) : 'Bitti'}</span><span>${esc(o.names.h)}</span><b>${s.state === 'pre' ? '–' : s.h.score + ' – ' + s.a.score}</b><span>${esc(o.names.a)}</span><span class="etiket">${esc(KISA[s.lg] || '')}</span></a>`; };
+  const satir = s => { const o = onceki(d, s); return `<a class="cs" href="${s.state === 'pre' && o.f ? '#/mac/' + esc(s.id) : '#/canli/' + esc(s.id)}"><span class="soluk">${s.state === 'pre' ? fSaat.format(new Date(s.date)) : 'Bitti'}</span><span>${esc(o.names.h)}</span><b>${s.state === 'pre' ? '–' : s.h.score + ' – ' + s.a.score}</b><span>${esc(o.names.a)}</span><span class="etiket">${esc(KISA[s.lg] || '')}</span></a>`; };
   const skorsuz = canliKat === 'basket' ? [] : d.fixtures.filter(f => canliYok(f.lg) && basladi(f) && Date.now() - +new Date(f.date) < 2.25 * 3600e3);
   const N = 25, kes = xs => canliTum ? xs : xs.slice(0, N), fazla = Math.max(0, pre.length - N) + Math.max(0, post.length - N);
-  return `<div class="cipler">${CKAT.map(([id, n]) => `<button type="button" class="cip${canliKat === id ? ' aktif' : ''}" data-ckat="${id}">${n} <small>${tum.filter(s => s.state === 'in' && uy(s, id)).length} canlı</small></button>`).join('')}</div>
+  return `<div class="cipler">${CKAT.map(([id, n]) => `<button type="button" class="cip${canliKat === id ? ' aktif' : ''}" data-ckat="${esc(id)}">${n} <small>${tum.filter(s => s.state === 'in' && uy(s, id)).length} canlı</small></button>`).join('')}</div>
     ${inn.length ? `<div class="maclar">${inn.map(s => canliKart(d, s)).join('')}</div>` : `<div class="kart grup"><p style="margin:0">Şu an oynanan maç yok.${pre.length ? ` Sıradaki maç ${fSaat.format(new Date(pre[0].date))}'te.` : ''}</p></div>`}
-    ${skorsuz.length ? `<h3 class="gun-bas">Başladı · canlı skoru gelmeyen ligler</h3><div class="kart grup cs-liste">${skorsuz.map(f => `<a class="cs" href="#/mac/${f.id}"><span class="soluk">${fSaat.format(new Date(f.date))}</span><span>${esc(f.home.n)}</span><b>–</b><span>${esc(f.away.n)}</span><span class="etiket">${esc(KISA[f.lg] || '')}</span></a>`).join('')}</div>` : ''}
+    ${skorsuz.length ? `<h3 class="gun-bas">Başladı · canlı skoru gelmeyen ligler</h3><div class="kart grup cs-liste">${skorsuz.map(f => `<a class="cs" href="#/mac/${esc(f.id)}"><span class="soluk">${fSaat.format(new Date(f.date))}</span><span>${esc(f.home.n)}</span><b>–</b><span>${esc(f.away.n)}</span><span class="etiket">${esc(KISA[f.lg] || '')}</span></a>`).join('')}</div>` : ''}
     ${pre.length ? `<h3 class="gun-bas">Bugün başlayacak · ${pre.length}</h3><div class="kart grup cs-liste">${kes(pre).map(satir).join('')}</div>` : ''}
     ${post.length ? `<h3 class="gun-bas">Bugün biten · ${post.length}</h3><div class="kart grup cs-liste">${kes(post).map(satir).join('')}</div>` : ''}
     ${fazla && !canliTum ? `<button type="button" class="tam" id="canliTum" style="margin-top:14px">Hepsini göster · ${fazla} maç daha</button>` : ''}
@@ -653,7 +655,7 @@ function canliMacB(d, s) {
     </section>
     ${q.length ? `<section class="kart grup"><h3>Çeyrek skorları</h3><div class="tablo-sar"><table><thead><tr><th class="sabit">Takım</th>${q.map((_, i) => `<th>${ad(i)}</th>`).join('')}<th>Toplam</th></tr></thead><tbody>
       <tr><td class="sabit">${esc(o.names.h)}</td>${q.map(x => `<td>${x[0]}</td>`).join('')}<td><b>${s.h.score}</b></td></tr><tr><td class="sabit">${esc(o.names.a)}</td>${q.map(x => `<td>${x[1]}</td>`).join('')}<td><b>${s.a.score}</b></td></tr></tbody></table></div></section>` : ''}
-    ${bitti ? '<p class="soluk">Maç bitti; canlı öneri yok.</p>' : once ? `<p class="soluk">Maç henüz başlamadı.${o.f ? ` <a href="#/mac/${s.id}"><u>Maç öncesi analiz ›</u></a>` : ''}</p>` : `
+    ${bitti ? '<p class="soluk">Maç bitti; canlı öneri yok.</p>' : once ? `<p class="soluk">Maç henüz başlamadı.${o.f ? ` <a href="#/mac/${esc(s.id)}"><u>Maç öncesi analiz ›</u></a>` : ''}</p>` : `
     <section class="kart grup"><h3>Maç sonu için beklenti</h3><div class="beklenti"><span class="l">${tr((k.et + k.em) / 2, 0)}</span><span class="o">Sayı</span><span class="r">${tr((k.et - k.em) / 2, 0)}</span></div>
       <p class="soluk" style="font-size:13px;margin:10px 0 0">Beklenen maç sonu toplamı ${tr(k.et, 1)} · fark ${esc(k.em >= 0 ? o.names.h : o.names.a)} ${tr(Math.abs(k.em), 1)} sayı.</p>
       ${k.why.length ? `<ul class="notlar" style="margin-top:10px">${k.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -745,7 +747,7 @@ function anSecimHtml(f, gid) {
   }
   if (gid === 'golcu') {
     const xs = [...f.pl.h.map(x => ({ x, side: 'h', lam: f.m.lh })), ...f.pl.a.map(x => ({ x, side: 'a', lam: f.m.la }))].map(o => ({ ...o, p: 1 - Math.exp(-o.lam * o.x.q) })).filter(o => o.p >= 0.05).sort((a, b) => b.p - a.p).slice(0, 16);
-    return `<div class="izgara iki">${xs.map(o => secBtn(payload(f, `p:${o.x.id}:gol`, `${o.x.n} gol atar`, { t: 'pg', side: o.side, q: o.x.q }, o.p))).join('')}</div><p class="kupon-not">Oyuncu sahaya çıkarsa geçerli olasılık. Asist, şut ve kart seçimleri <a class="altin-link" href="#/mac/${f.id}/oyuncu">maç sayfasının Oyuncular sekmesinde</a>.</p>`;
+    return `<div class="izgara iki">${xs.map(o => secBtn(payload(f, `p:${o.x.id}:gol`, `${o.x.n} gol atar`, { t: 'pg', side: o.side, q: o.x.q }, o.p))).join('')}</div><p class="kupon-not">Oyuncu sahaya çıkarsa geçerli olasılık. Asist, şut ve kart seçimleri <a class="altin-link" href="#/mac/${esc(f.id)}/oyuncu">maç sayfasının Oyuncular sekmesinde</a>.</p>`;
   }
   const g = GROUPS.find(x => x.id === gid) || GROUPS[0];
   return `<div class="izgara ${g.id === 'iyms' || g.keys.length === 3 ? 'uc' : 'iki'}">${g.keys.map(sBtn).join('')}</div>`;
@@ -760,7 +762,7 @@ function anMarketHtml(d) {
     ${f.kupon === false ? `<p class="kupon-not"><b class="altin-yazi">Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; olasılığı temkinli oku.</p>` : ''}
     <label class="lig-sec"><span>Bahis türü</span><select id="anGrupSec" aria-label="Bahis türü seç">${ms.map(([n, xs]) => `<optgroup label="${esc(n)}">${xs.map(([id, ad]) => `<option value="${esc(id)}"${id === anGrup ? ' selected' : ''}>${esc(ad)}</option>`).join('')}</optgroup>`).join('')}</select></label>
     <div id="anSecim">${anSecimHtml(f, anGrup)}</div>
-    <p class="kupon-not">Kuponundaki seçime dokun; “Kuponun” bölümüne eklenir. Aynı maçtan birden çok seçim ekleyebilirsin. <a class="altin-link" href="#/mac/${f.id}">Maçın tüm analizi ›</a></p>`;
+    <p class="kupon-not">Kuponundaki seçime dokun; “Kuponun” bölümüne eklenir. Aynı maçtan birden çok seçim ekleyebilirsin. <a class="altin-link" href="#/mac/${esc(f.id)}">Maçın tüm analizi ›</a></p>`;
 }
 async function pageAnaliz() {
   const d = await load('fikstur');
@@ -863,7 +865,7 @@ async function pageCoupons() {
 
 async function pageLeagues() {
   const meta = await load('meta');
-  const kart = l => `<a class="kart lig-kart" href="#/lig/${l.id}"><span class="ulke">${esc(l.country || '')}</span><b>${esc(l.name)}</b><span class="soluk">${l.teams?.length || 0} takım · ${l.fixtures ? l.fixtures + ' maç tahmini' : 'yakında maç yok'}${l.ok === false ? ' · model zayıf' : ''}</span></a>`;
+  const kart = l => `<a class="kart lig-kart" href="#/lig/${esc(l.id)}"><span class="ulke">${esc(l.country || '')}</span><b>${esc(l.name)}</b><span class="soluk">${l.teams?.length || 0} takım · ${l.fixtures ? l.fixtures + ' maç tahmini' : 'yakında maç yok'}${l.ok === false ? ' · model zayıf' : ''}</span></a>`;
   const bol = (ad, acik, list) => list.length ? `<section class="bolum"><h2 class="lig-bas">${ad}</h2><p class="soluk lig-acik">${acik}</p><div class="lig-izgara">${list.map(kart).join('')}</div></section>` : '';
   const L = meta.leagues;
   return `<h1>Ligler ve kupalar</h1>
@@ -874,20 +876,20 @@ async function pageLeagues() {
 async function pageLeague(id, grp) {
   let lg; try { lg = await load('lig/' + id); } catch { return `<a class="geri" href="#/lig">‹ Ligler</a><p class="soluk">Lig bulunamadı.</p>`; }
   const geri = `<a class="geri" href="#/lig">‹ Ligler ve kupalar</a>`;
-  const takim = t => `<td class="sabit"><a class="tk" href="#/takim/${t.id}">${arma({ logo: t.logo, n: t.n }, 'k')}<span class="ad">${esc(t.n)}</span></a></td>`;
+  const takim = t => `<td class="sabit"><a class="tk" href="#/takim/${esc(t.id)}">${arma({ logo: t.logo, n: t.n }, 'k')}<span class="ad">${esc(t.n)}</span></a></td>`;
   if (lg.sp === 'b') {
     return `${geri}<section class="kart grup"><h3>${esc(lg.name)} <small>Maç başı takım sayısı ${tr(lg.avg.pts, 1)} · ev avantajı ${tr(lg.avg.H, 1)} sayı</small></h3>
     <div class="tablo-sar"><table><thead><tr><th>#</th><th class="sabit">Takım</th><th>O</th><th>G</th><th>M</th><th title="Maç başı attığı sayı">Attığı</th><th title="Maç başı yediği sayı">Yediği</th><th>Form</th><th title="Hücum gücü: lig ortalamasına göre maç başı sayı">Hücum</th><th title="Savunma gücü: artı değer iyi savunma">Savunma</th><th title="Net güç">Net</th></tr></thead>
-    <tbody>${lg.table.map(t => `<tr data-git="#/takim/${t.id}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.l}</td><td>${tr(t.pf, 1)}</td><td>${tr(t.pa, 1)}</td><td>${formHtml(t.form)}</td><td>${isaretli(t.off)}</td><td>${isaretli(t.def)}</td><td><b>${isaretli(t.net)}</b></td></tr>`).join('')}</tbody></table></div></section>
+    <tbody>${lg.table.map(t => `<tr data-git="#/takim/${esc(t.id)}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.l}</td><td>${tr(t.pf, 1)}</td><td>${tr(t.pa, 1)}</td><td>${formHtml(t.form)}</td><td>${isaretli(t.off)}</td><td>${isaretli(t.def)}</td><td><b>${isaretli(t.net)}</b></td></tr>`).join('')}</tbody></table></div></section>
     <p class="soluk" style="font-size:13px">${lg.guc ? 'Bu ligde yüzlerce takım olduğu için yalnızca modelin net gücüne göre ilk 100 takım listelenir; sıra resmi sıralama değil, model sırasıdır. ' : 'Sıralama galibiyet yüzdesine göredir. '}Hücum ve savunma, rakiplerin gücüne göre düzeltilmiş maç başı sayı farkıdır (lig ortalaması 0). Takım adına dokununca son maçları açılır.</p>`;
   }
   const lite = !!lg.lite, gruplar = lg.grp ? [...new Set(lg.table.map(t => t.grp))].sort((a, b) => a - b) : null;
   const g = gruplar ? (gruplar.includes(+grp) ? +grp : gruplar[0]) : null, rows = g == null ? lg.table : lg.table.filter(t => t.grp === g);
   return `${geri}
-    ${gruplar ? `<label class="lig-sec"><span>Grup</span><select id="grupSec" aria-label="Grup seç">${gruplar.map(x => `<option value="#/lig/${id}/${x}"${x === g ? ' selected' : ''}>Grup ${x}</option>`).join('')}</select></label>` : ''}
+    ${gruplar ? `<label class="lig-sec"><span>Grup</span><select id="grupSec" aria-label="Grup seç">${gruplar.map(x => `<option value="#/lig/${esc(id)}/${esc(x)}"${x === g ? ' selected' : ''}>Grup ${x}</option>`).join('')}</select></label>` : ''}
     <section class="kart grup"><h3>${esc(lg.name)}${g != null ? ` · Grup ${g}` : ''} <small>Maç başı gol: ev ${tr(lg.avg.h)} · deplasman ${tr(lg.avg.a)}${lite ? '' : ` · korner ${tr(lg.avg.cor, 1)} · kart ${tr(lg.avg.cards, 1)}`}</small></h3>
     <div class="tablo-sar"><table><thead><tr><th>#</th><th class="sabit">Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>A:Y</th><th>P</th><th>Form</th><th title="Son 20 maç, maç başı">Gol</th><th title="Son 20 maç, maç başı">Yediği</th><th>2,5 Ü</th><th>KG</th><th>İY 0,5 Ü</th>${lite ? '' : '<th>Korner</th><th>Kart</th>'}<th title="Model hücum gücü (1 = ortalama)">Hücum</th><th title="Model savunma katsayısı (düşük = iyi)">Savunma</th></tr></thead>
-    <tbody>${rows.map(t => `<tr data-git="#/takim/${t.id}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.gf}:${t.ga}</td><td><b>${t.pts}</b></td><td>${formHtml(t.form)}</td><td>${tr(t.gfA)}</td><td>${tr(t.gaA)}</td><td>${pct(t.o25)}</td><td>${pct(t.btts)}</td><td>${pct(t.h05)}</td>${lite ? '' : `<td>${tr(t.cor, 1)}</td><td>${tr(t.cards, 1)}</td>`}<td>${tr(t.att)}</td><td>${tr(t.def)}</td></tr>`).join('')}</tbody></table></div></section>
+    <tbody>${rows.map(t => `<tr data-git="#/takim/${esc(t.id)}"><td>${t.rank}</td>${takim(t)}<td>${t.p}</td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.gf}:${t.ga}</td><td><b>${t.pts}</b></td><td>${formHtml(t.form)}</td><td>${tr(t.gfA)}</td><td>${tr(t.gaA)}</td><td>${pct(t.o25)}</td><td>${pct(t.btts)}</td><td>${pct(t.h05)}</td>${lite ? '' : `<td>${tr(t.cor, 1)}</td><td>${tr(t.cards, 1)}</td>`}<td>${tr(t.att)}</td><td>${tr(t.def)}</td></tr>`).join('')}</tbody></table></div></section>
     ${lg.ok === false ? '<p class="kart grup uyari-kutu"><b>Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; seçimleri hazır kuponlara alınmıyor.</p>' : ''}
     <p class="soluk" style="font-size:13px">${lg.euro ? 'Sıralama lig aşamasına göredir. Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 maçına (kendi ligi + Avrupa) göredir; hücum ve savunma katsayıları bütün Avrupa takımlarının ortak modelinden gelir.' : lite ? 'Puan durumu elimizdeki bu sezon maçlarından hesaplanır; ceza puanı ve averaj kuralları yansımayabilir. Bu ligde yalnızca skor ve devre skoru verisi var.' : 'Gol, 2,5 Ü, KG, korner ve kart sütunları takımın son 20 lig maçına göredir.'} Takım adına dokununca maç maç döküm${lite ? '' : ' ve oyuncu istatistikleri'} açılır.</p>`;
 }
@@ -898,19 +900,19 @@ function oyuncuTablo(t) {
   const cols = [['apps', 'Maç'], ['st', 'İlk 11'], ['min', 'Dk'], ['g', 'Gol'], ['a', 'Asist'], ['sh', 'Şut'], ['sot', 'İsb.'], ['yc', 'Sarı'], ['rc', 'Kır.'], ['fc', 'Faul'], ['g90', 'Gol/90'], ['sh90', 'Şut/90']];
   const val = (p, k) => k === 'g90' ? per(p, 'g') : k === 'sh90' ? per(p, 'sh') : p[k];
   const list = [...t.players].sort((a, b) => val(b, oySirala) - val(a, oySirala));
-  return `<div class="tablo-sar"><table><thead><tr><th class="sabit">Oyuncu</th>${cols.map(([k, n]) => `<th data-sirala="${k}" class="${oySirala === k ? 'sirali' : ''}">${n}</th>`).join('')}<th>Son 5 (dk)</th></tr></thead><tbody>${list.map(p => `<tr><td class="sabit"><b>${esc(p.n)}</b><br><span class="soluk">${{ G: 'Kaleci', D: 'Defans', M: 'Orta saha', F: 'Forvet' }[p.pos]}${p.age ? ' · ' + p.age : ''}</span></td>${cols.map(([k]) => `<td>${k === 'g90' || k === 'sh90' ? tr(val(p, k)) : val(p, k)}</td>`).join('')}<td class="soluk">${p.l5.join(' · ')}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tablo-sar"><table><thead><tr><th class="sabit">Oyuncu</th>${cols.map(([k, n]) => `<th data-sirala="${esc(k)}" class="${oySirala === k ? 'sirali' : ''}">${n}</th>`).join('')}<th>Son 5 (dk)</th></tr></thead><tbody>${list.map(p => `<tr><td class="sabit"><b>${esc(p.n)}</b><br><span class="soluk">${{ G: 'Kaleci', D: 'Defans', M: 'Orta saha', F: 'Forvet' }[p.pos]}${p.age ? ' · ' + p.age : ''}</span></td>${cols.map(([k]) => `<td>${k === 'g90' || k === 'sh90' ? tr(val(p, k)) : val(p, k)}</td>`).join('')}<td class="soluk">${p.l5.join(' · ')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pageTeamB(t, d) {
   const a = t.agg, st = t.st;
   const kutu = (b, s) => `<div class="kutu"><b>${b}</b><span>${s}</span></div>`;
-  return `<a class="geri" href="#/lig/${t.lg}">‹ ${esc(lgAd(t.lg))}</a>
+  return `<a class="geri" href="#/lig/${esc(t.lg)}">‹ ${esc(lgAd(t.lg))}</a>
     <section class="kart takim-bas">${arma(t, 'b')}<div class="bilgi"><h1>${esc(t.n)}</h1><p>${st ? `${st.rank ? st.rank + '. sıra · ' : ''}${st.w} galibiyet ${st.l} mağlubiyet<br>` : ''}Son ${a.n} maç ${formHtml(a.form)}</p></div></section>
     <section class="bolum"><div class="kutular">
       ${kutu(`${a.w}-${a.l}`, `Son ${a.n} maç: galibiyet-mağlubiyet`)}${kutu(tr(a.pf, 1), 'Maç başı attığı sayı')}${kutu(tr(a.pa, 1), 'Maç başı yediği sayı')}${kutu(tr(a.pf + a.pa, 1), 'Maçlarında toplam sayı')}
       ${t.aggH?.n ? kutu(`${t.aggH.w}-${t.aggH.l}`, `İç saha · ${tr(t.aggH.pf, 1)} – ${tr(t.aggH.pa, 1)}`) : ''}${t.aggA?.n ? kutu(`${t.aggA.w}-${t.aggA.l}`, `Deplasman · ${tr(t.aggA.pf, 1)} – ${tr(t.aggA.pa, 1)}`) : ''}
       ${t.off != null ? kutu(isaretli(t.off), 'Hücum gücü (lig ort. göre sayı)') + kutu(isaretli(t.def), 'Savunma gücü (artı = iyi)') : ''}
     </div></section>
-    ${t.next?.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${n.id}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
+    ${t.next?.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${esc(n.id)}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
     <section class="bolum"><div class="bolum-bas"><h2>Son ${t.rows.length} maç</h2><span class="soluk">En yeni üstte</span></div><div class="kart grup"><div class="tablo-sar"><table><thead><tr><th class="sabit">Rakip</th><th>Tarih</th><th>Skor</th><th></th><th>İlk yarı</th><th>Toplam</th><th>Fark</th></tr></thead>
       <tbody>${t.rows.map(r => `<tr><td class="sabit"><span class="soluk">${r.ha === 'E' ? 'Ev' : r.ha === 'D' ? 'Dep' : 'Tar'}</span> ${esc(r.on)}</td><td>${fTarih.format(new Date(r.d))}</td><td><b>${r.pf}-${r.pa}</b>${r.ot ? ' <span class="soluk">uz.</span>' : ''}</td><td><span class="sonuc ${r.r}">${r.r}</span></td><td>${r.h1 ? r.h1[0] + '-' + r.h1[1] : '–'}</td><td>${r.pf + r.pa}</td><td>${isaretli(r.pf - r.pa)}</td></tr>`).join('')}</tbody></table></div></div></section>
     <p class="soluk" style="font-size:13px">Basketbolda oyuncu istatistiği ve sakatlık listesi tutulmuyor; model yalnızca skorlarla çalışır.</p>`;
@@ -923,12 +925,12 @@ async function pageTeam(id) {
   const out = abs.filter(x => x.k !== 'sınırda'), risk = abs.filter(x => x.k === 'sınırda');
   const mac = t.euro ? 'maç' : 'lig maçı', eu = t.stEu, geri = LG[t.lg] ? t.lg : eu?.lg;
   const sira = (s, ad) => s ? `${ad ? esc(ad) + ' ' : ''}${s.rank}. sıra · ${s.pts} puan · ${s.w}G ${s.d}B ${s.l}M` : '';
-  return `${geri ? `<a class="geri" href="#/lig/${geri}">‹ ${esc(lgAd(geri))}</a>` : ''}
+  return `${geri ? `<a class="geri" href="#/lig/${esc(geri)}">‹ ${esc(lgAd(geri))}</a>` : ''}
     <section class="kart takim-bas">${arma(t, 'b')}<div class="bilgi"><h1>${esc(t.n)}</h1><p>${[t.st && eu?.lg !== t.lg ? sira(t.st, eu ? lgAd(t.lg) : '') : '', eu ? sira(eu, lgAd(eu.lg)) : ''].filter(Boolean).join('<br>')}${t.st || eu ? '<br>' : ''}Son ${a.n} ${mac} ${formHtml(a.form)}</p></div></section>
     <section class="bolum"><div class="kutular">
       ${[[`${a.w}-${a.d}-${a.l}`, 'Galibiyet-beraberlik-mağlubiyet'], [tr(a.gf), 'Maç başı attığı gol'], [tr(a.ga), 'Maç başı yediği gol'], [pct(a.o25), '2,5 üst biten maç'], [pct(a.btts), 'Karşılıklı gol'], [pct(a.h05), 'İlk yarıda gol olan maç'], [`${tr(a.hf)} / ${tr(a.s2f)}`, 'Attığı gol: 1. / 2. yarı'], [`${tr(a.hg)} / ${tr(a.s2g)}`, 'Yediği gol: 1. / 2. yarı'], ...(lite ? [[pct(a.o15), '1,5 üst biten maç'], [pct(a.fts), 'Gol atamadığı maç']] : [[`${tr(a.sh, 1)} / ${tr(a.sot, 1)}`, 'Şut / isabetli şut'], [`${tr(a.cor, 1)} – ${tr(a.ocor, 1)}`, 'Korner: kullandığı – rakip'], [tr(a.cards, 1), 'Maç başı kart']]), [pct(a.cs), 'Gol yemediği maç']].map(([b, s]) => `<div class="kutu"><b>${b}</b><span>${s}</span></div>`).join('')}
     </div></section>
-    ${t.next.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${n.id}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
+    ${t.next.length ? `<section class="bolum"><div class="bolum-bas"><h2>Sıradaki maçlar</h2></div><div class="cipler" style="margin-bottom:0">${t.next.map(n => { const has = d.fixtures.some(x => x.id === n.id); return `<a class="cip" ${has ? `href="#/mac/${esc(n.id)}"` : ''}>${fKisa.format(new Date(n.d))} · ${n.ha === 'E' ? 'Ev' : 'Dep'} · ${esc(n.on)}${has ? ' ›' : ''}</a>`; }).join('')}</div></section>` : ''}
     ${lite || !LIG[t.lg]?.absAt && !abs.length ? '' : `<section class="bolum"><div class="bolum-bas"><h2>Sakat ve cezalılar</h2><span class="soluk">Transfermarkt</span></div><div class="kart grup"><div class="eksik-liste">
       ${out.length ? out.map(x => `<div class="eksik"><span class="etiket kirmizi">${x.k === 'sakat' ? 'Sakat' : 'Cezalı'}</span><span><span class="n">${esc(x.n)}</span> <span class="a">${esc(x.pos || '')} · ${esc(x.why)}${x.until ? ' · dönüş: ' + esc(x.until) : ''}${x.c ? ' · yalnızca ' + esc(lgAd(x.c)) : ''}</span></span></div>`).join('') : '<span class="soluk">Bildirilen eksik yok.</span>'}
       ${risk.length ? `<div class="eksik"><span class="etiket altin">Kart sınırı</span><span class="a">${risk.map(x => esc(x.n)).join(', ')}</span></div>` : ''}</div></div></section>`}
@@ -1188,7 +1190,7 @@ function ustAraCiz() {
     if (ustAra.gir.value.trim() !== q) return;
     const xs = d.fixtures.filter(f => araEslesir(f, q)).sort((a, b) => a.date.localeCompare(b.date));
     ustAra.liste.innerHTML = xs.length
-      ? xs.slice(0, 8).map(f => `<a class="ua-mac" href="#/mac/${f.id}"><span class="ua-tk">${arma(f.home, 'k')}<b>${esc(f.home.n)}</b></span><span class="ua-tk">${arma(f.away, 'k')}<b>${esc(f.away.n)}</b></span><small>${esc(lgAd(f.lg))} · ${basladi(f) ? 'başladı' : fKisa.format(new Date(f.date))}</small></a>`).join('')
+      ? xs.slice(0, 8).map(f => `<a class="ua-mac" href="#/mac/${esc(f.id)}"><span class="ua-tk">${arma(f.home, 'k')}<b>${esc(f.home.n)}</b></span><span class="ua-tk">${arma(f.away, 'k')}<b>${esc(f.away.n)}</b></span><small>${esc(lgAd(f.lg))} · ${basladi(f) ? 'başladı' : fKisa.format(new Date(f.date))}</small></a>`).join('')
         + (xs.length > 8 ? `<button type="button" class="ua-tum" data-uatum>${xs.length} maçın hepsini listede gör ›</button>` : '')
       : `<p class="ua-bos">“${esc(q)}” için maç bulunamadı.<span>Takımın kısa adını dene (ör. “Fener”, “Lakers”). Bitmiş maçlar listede yer almaz.</span></p>`;
     ustAra.liste.hidden = false;
@@ -1221,7 +1223,8 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('.ust-ara'
 const main = $('#sayfa');
 let lastPath = '';
 async function route() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return ''; } });
+  if (parts.some(x => !guvenliAd(x))) { location.replace('#/'); return; }
   const [p, a, b] = parts; reg.clear(); regMulti.clear(); clearInterval(canliT);
   const nav = p === 'mac' || !p ? 'mac' : p === 'takim' ? 'lig' : p === 'analiz' ? 'kuponlar' : p;
   for (const el of document.querySelectorAll('[data-nav]')) el.classList.toggle('aktif', el.dataset.nav === nav);
