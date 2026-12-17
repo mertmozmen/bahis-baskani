@@ -2,6 +2,7 @@
 import { parseEvent, oneriler } from './canli.js';
 import { parseEventB, onerilerB, cdf } from './canli-b.js';
 import { iddaaYukle, iddaaHazir, basketOlasilik } from './iddaa.js';
+import { tabloAc } from './tablo.js';
 import { buildStates, allProbs, jointProb, scoreTable, GROUPS, labelOf, sel, countOver, poisAtLeast, COR_LINES, CARD_LINES } from './model.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -432,6 +433,7 @@ function pageMatchB(f, tab) {
       <div class="cubuk-ack" style="margin:0"><span>${esc(f.home.n)} kazanır</span><span>${esc(f.away.n)} kazanır</span></div>
     </section>
     ${basladi(f) ? `<a class="kart grup canli-bant" style="display:block;margin-top:12px" href="#/canli/${esc(f.id)}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>` : ''}
+    ${tabloBtn(f)}
     <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
 }
@@ -491,8 +493,44 @@ async function pageMatch(id, tab = 'ozet') {
       <div class="cubuk" style="margin-bottom:6px"><span class="c1" style="flex:${pr.ms1}">${pct(pr.ms1)}</span><span class="cx" style="flex:${pr.msx}">${pct(pr.msx)}</span><span class="c2" style="flex:${pr.ms2}">${pct(pr.ms2)}</span></div>
       <div class="cubuk-ack" style="margin:0"><span>MS 1</span><span>Beraberlik</span><span>MS 2</span></div>
     </section>
+    ${tabloBtn(f)}
     <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
+}
+
+// ---- paylaşım tablosu: maçın analizini görsel olarak çizmek için gereken veri ------------
+const tabloBtn = f => `<button type="button" class="tablo-btn" data-tablo="${esc(f.id)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 9.5h17M9.5 9.5v11" stroke="currentColor" stroke-width="2"/></svg>Paylaşım tablosu<small>Instagram · X</small></button>`;
+async function tabloVeri(f) {
+  const b = basket(f), I = iddaaHazir()?.m[f.id]?.o || {};
+  // sitede çok açık renkler griye çekilir (beyaz kartta kaybolmasın); şeritte Türk takımları kendi rengiyle görünsün
+  const BILINEN = [[/fenerbah/i, '#14284b'], [/galatasaray/i, '#a90432'], [/be[sş]ikta[sş]/i, '#111111'], [/trabzon/i, '#7a1e3a'], [/anadolu efes/i, '#0c2b5e'], [/t[uü]rk telekom/i, '#0a3d8f'], [/bah[cç]e[sş]ehir/i, '#0e5aa7'], [/karş?[iı]yaka/i, '#0e7a3b'], [/tofa[sş]/i, '#0f4c9c']];
+  const renk = async t => { const r = takimRenk(t) || (t.logo ? await logoRengi(t.logo) : null), bil = BILINEN.find(([re]) => re.test(t.n)); return bil && (!r || r === '#c3c9d4' || f.lg !== 'tur.1') && !hexOk(t.c) ? bil[1] : r; };
+  let [re, rd] = await Promise.all([renk(f.home), renk(f.away)]);
+  re ||= '#2f54ff'; rd ||= '#0f1320';
+  const fark = (p, q) => { const n = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [a, c] = [n(p), n(q)]; return Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]); };
+  if (fark(re, rd) < 60) rd = fark(re, '#0f1320') < 60 ? '#8a93a6' : '#0f1320'; // iki takım aynı renkteyse ayırt edilsin
+  const t = (x, fm, alt, c) => ({ n: x.n, logo: x.logo, renk: c, form: fm, alt });
+  const secimler = f.top.map(x => { const pl = pickPayload(f, x), k = iddKey(pl); return { tag: x.tag, label: x.label, p: x.p, idd: k ? I[k] : null }; });
+  const v = { lig: LIG[f.lg]?.name || lgAd(f.lg), tarih: `${fGun.format(new Date(f.date))} · ${fSaat.format(new Date(f.date))}`, hukum: f.hukum || '', secimler, notlar: f.notes || [], uyari: f.kupon === false };
+  if (b) {
+    const fav = f.b.m >= 0 ? f.home : f.away, kisa = x => x.s && x.n.length > 12 ? x.s : x.n;
+    Object.assign(v, {
+      ev: t(f.home, f.form?.h, f.rec?.h || '', re), dep: t(f.away, f.form?.a, f.rec?.a || '', rd),
+      bek: { h: tr(f.b.eh, 0), a: tr(f.b.ea, 0), ad: 'beklenen sayı' },
+      olas: [{ ad: `${f.home.n} kazanır`, p: f.pr.ms1, renk: re, idd: I.ms1 }, { ad: `${f.away.n} kazanır`, p: f.pr.ms2, renk: rd, idd: I.ms2 }],
+      sayilar: [['Beklenen toplam', tr(f.b.t, 1), 'sayı'], ['Beklenen fark', tr(Math.abs(f.b.m), 1), kisa(fav)], ['Model çizgisi', isaretli(f.b.line), kisa(fav)], f.odds?.ou != null ? ['Piyasa toplamı', tr(f.odds.ou, 1)] : f.h2h?.length ? ['Aralarında', `${f.h2h.filter(m => (m.hn === f.home.n) === (m.hs > m.as)).length}-${f.h2h.filter(m => (m.hn === f.home.n) !== (m.hs > m.as)).length}`, `son ${f.h2h.length} maç`] : null],
+    });
+  } else {
+    const pr = probsOf(f), al = f.sur && ALARM[f.sur.lvl];
+    Object.assign(v, {
+      ev: t(f.home, f.form?.h, f.rank?.h ? f.rank.h + '. sıra' : '', re), dep: t(f.away, f.form?.a, f.rank?.a ? f.rank.a + '. sıra' : '', rd),
+      bek: { h: tr(f.m.lh, 1), a: tr(f.m.la, 1), ad: 'beklenen gol' },
+      olas: [{ ad: 'MS 1', p: pr.ms1, renk: re, idd: I.ms1 }, { ad: 'Beraberlik', p: pr.msx, renk: '#d5dae3', idd: I.msx }, { ad: 'MS 2', p: pr.ms2, renk: rd, idd: I.ms2 }],
+      rozet: al && f.sur.lvl !== 'dengeli' ? [al[0], { kirmizi: '#e0383c', altin: '#2f54ff', yesil: '#0c9a58' }[al[1]] || '#384052', { kirmizi: 'rgba(224,56,60,.11)', altin: 'rgba(47,84,255,.11)', yesil: 'rgba(12,154,88,.12)' }[al[1]] || '#f3f5f9'] : null,
+      sayilar: [['2,5 Üst', pct(pr.ust25)], ['KG Var', pct(pr.kgvar)], ...(f.cnt ? [['Korner', tr(f.cnt.cor.h + f.cnt.cor.a, 1), 'beklenen'], ['Kart', tr(f.cnt.card.h + f.cnt.card.a, 1), 'beklenen']] : [['İY 0,5 Üst', pct(pr.iyust5)], ['Toplam gol', tr(f.m.lh + f.m.la, 1), 'beklenen']])],
+    });
+  }
+  return v;
 }
 
 // ---- hüküm, sürpriz, aralarındaki maçlar, piyasa --------------------------------------
@@ -1243,6 +1281,8 @@ async function route() {
 addEventListener('hashchange', route);
 
 document.addEventListener('click', e => {
+  const tb = e.target.closest('[data-tablo]');
+  if (tb) { e.preventDefault(); tb.disabled = true; load('fikstur').then(d => d.fixtures.find(x => x.id === tb.dataset.tablo)).then(f => f && tabloVeri(f)).then(v => v && tabloAc(v)).catch(err => console.error('tablo:', err)).finally(() => { tb.disabled = false; }); return; }
   const s = e.target.closest('[data-sel]'); if (s) { e.preventDefault(); const pl = reg.get(s.dataset.sel); if (pl) toggle(pl); return; }
   const k = e.target.closest('[data-kupon]'); if (k) {
     const legs = regMulti.get(k.dataset.kupon) || []; const all = legs.every(l => inSlip(l.key));
