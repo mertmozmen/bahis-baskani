@@ -660,7 +660,7 @@ function degerDoldur(f) {
   if (!I) { el.innerHTML = '<p class="yg-bos">Bu maç için iddaa oranı bulunamadı.</p>'; return; }
   const xs = ygAdaylar(f).map(x => ({ ...x, o: I[iddKey(x.pl)] })).filter(x => x.o && x.pl.p >= 0.25 && x.o * x.pl.p > 1.04).sort((a, b) => b.o * b.pl.p - a.o * a.pl.p);
   const l = cesitli(xs, 4);
-  el.innerHTML = l.length ? l.map(x => ygSatir(x.pl, ` · <em class="yg-o deger">${tr(x.o)}</em> <span class="yg-fark">+%${Math.round((x.o * x.pl.p - 1) * 100)}</span>`)).join('') : '<p class="yg-bos">Bültende modelin değerli bulduğu oran yok.</p>';
+  el.innerHTML = l.length ? l.map(x => ygSatir(x.pl, `<em class="yg-o deger">${tr(x.o)}</em> <span class="yg-fark">+%${Math.round((x.o * x.pl.p - 1) * 100)}</span>`)).join('') : '<p class="yg-bos">Bültende modelin değerli bulduğu oran yok.</p>';
 }
 // bütün marketler: kısa kutucuklar, dokununca kupona girer
 const ygCip = (pl, ad = pl.label) => `<button type="button" class="yg-cp${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span>${esc(ad)}</span><b class="${pcls(pl.p)}">${pct(pl.p)}</b><small>${oran(pl.p)}${ygOdd(iddKey(pl), pl.p)}</small></button>`;
