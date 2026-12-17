@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SKOR, BASKET, FIXTURE_DAYS, BASKET_DAYS, UA } from './config.mjs';
+import { SKOR, BASKET, FIXTURE_DAYS, BASKET_DAYS, UA, TR_NAMES } from './config.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, 'cache');
@@ -30,8 +30,9 @@ async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ le
 // ---- Flashscore -----------------------------------------------------------------
 const parseFeed = txt => (txt || '').split('~').map(r => Object.fromEntries(r.split('¬').filter(Boolean).map(kv => { const i = kv.indexOf('÷'); return [kv.slice(0, i), kv.slice(i + 1)]; }))).filter(r => r.AA);
 const embedded = (html, key) => { const m = new RegExp("initialFeeds\\['" + key + "'\\]\\s*=\\s*\\{\\s*data:\\s*`([\\s\\S]*?)`,").exec(html || ''); return m ? parseFeed(m[1]) : null; };
+const trn = n => TR_NAMES[n] || n; // Fenerbahce → Fenerbahçe
 const num = v => v == null || v === '' || Number.isNaN(+v) ? null : +v;
-const team = (r, s) => ({ id: 'f' + r[s ? 'PY' : 'PX'], name: r[s ? 'AF' : 'AE'], abbr: r[s ? 'WN' : 'WM'] || (r[s ? 'AF' : 'AE'] || '').slice(0, 3).toUpperCase(), logo: r[s ? 'OB' : 'OA'] ? LOGO + r[s ? 'OB' : 'OA'] : null });
+const team = (r, s) => ({ id: 'f' + r[s ? 'PY' : 'PX'], name: trn(r[s ? 'AF' : 'AE']), abbr: r[s ? 'WN' : 'WM'] || (r[s ? 'AF' : 'AE'] || '').slice(0, 3).toUpperCase(), logo: r[s ? 'OB' : 'OA'] ? LOGO + r[s ? 'OB' : 'OA'] : null });
 const iso = r => new Date(+r.AD * 1000).toISOString();
 
 // bir lig sayfasının bütün sonuçları (ilk sayfa gömülü gelir, devamı akıştan)
@@ -149,7 +150,7 @@ async function runBasketFS(lg) {
   const cache = await loadB(lg), teams = new Map(), fixtures = new Map();
   const game = (r, prev) => {
     const q = []; for (const [a, b] of [['BA', 'BB'], ['BC', 'BD'], ['BE', 'BF'], ['BG', 'BH']]) if (num(r[a]) != null && num(r[b]) != null) q.push([num(r[a]), num(r[b])]);
-    return { id: 'f' + r.AA, date: iso(r), home: { id: 'f' + r.PX, name: r.AE, score: num(r.AG) }, away: { id: 'f' + r.PY, name: r.AF, score: num(r.AH) }, q: q.length === 4 ? q : null, ot: r.AC !== '3', prev: prev || undefined };
+    return { id: 'f' + r.AA, date: iso(r), home: { id: 'f' + r.PX, name: trn(r.AE), score: num(r.AG) }, away: { id: 'f' + r.PY, name: trn(r.AF), score: num(r.AH) }, q: q.length === 4 ? q : null, ot: r.AC !== '3', prev: prev || undefined };
   };
   const okB = r => r.AB === '3' && ['3', '10'].includes(r.AC) && num(r.AG) > 20 && num(r.AH) > 20;
   for (const slug of lg.fs) {

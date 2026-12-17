@@ -28,6 +28,7 @@ export const SKOR = [
 export const BASKET = [
   { id: 'nba', name: 'NBA', country: 'ABD', short: 'NBA', espn: 'nba', start: '10-15', P: { prior: 7 } },
   { id: 'ncaaw', name: 'NCAA Kadınlar', country: 'ABD', short: 'NCAA', espn: 'womens-college-basketball', groups: 50, start: '11-01', minPrior: 300, P: { prior: 1.5, H: 5.5 } }, // ev avantajı sabit: güçlü takımlar zayıfları evinde ağırladığı için veriden ölçülemiyor
+  { id: 'euroleague', name: 'EuroLeague', country: 'Avrupa', short: 'EL', fs: ['basketball/europe/euroleague'], c365: [569], P: { prevW: 0.5 } },
   { id: 'arg.lnb', name: 'Arjantin LNB', country: 'Arjantin', short: 'ARJ', fs: ['basketball/argentina/liga-a'], c365: [403], P: { prevW: 0.6 } },
   { id: 'uru.lub', name: 'Uruguay Basketbol Ligi', country: 'Uruguay', short: 'URU', fs: ['basketball/uruguay/liga-uruguaya'], c365: [5470], P: { prevW: 0.6, halfLife: 120 } },
 ].map(l => ({ ...l, sp: 'b' }));

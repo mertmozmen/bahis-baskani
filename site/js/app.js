@@ -140,8 +140,9 @@ const araUygun = f => araEslesir(f, araQ);
 // İlgi puanı: Betfair borsasında maç sonucuna eşleşen para (asıl ölçü), ligin ağırlığı,
 // Türk takımı, büyük dört kulüp ve iki zirve takımının karşılaşması. Hacmi olmayan maça
 // aynı ligin o günkü hacimlerinden ihtiyatlı bir tahmin verilir.
-const LIG_AGIRLIK = { 'uefa.champions': 24, 'eng.1': 20, 'esp.1': 18, 'tur.1': 18, nba: 18, 'ita.1': 16, 'uefa.europa': 12, 'uefa.europa.conf': 6, 'ita.2': 3 };
-const ZIRVE_LIG = new Set(['eng.1', 'esp.1', 'ita.1', 'tur.1', 'nba']);
+const LIG_AGIRLIK = { 'uefa.champions': 24, 'eng.1': 20, 'esp.1': 18, 'tur.1': 18, nba: 18, euroleague: 16, 'ita.1': 16, 'uefa.europa': 12, 'uefa.europa.conf': 6, 'ita.2': 3 };
+const ZIRVE_LIG = new Set(['eng.1', 'esp.1', 'ita.1', 'tur.1', 'nba', 'euroleague']);
+const TR_BASKET = /anadolu efes|fenerbah|be[sş]ikta[sş]|galatasaray|t[uü]rk telekom|bah[cç]e[sş]ehir|karş?[iı]yaka|tofa[sş]|bursaspor|manisa/i;
 const BUYUK_DORT = /galatasaray|fenerbah|beşiktaş|besiktas|trabzonspor/i;
 const SIMDI_BITMIS = f => Date.now() - +new Date(f.date) > (basket(f) ? 3 : 2.25) * 3600e3; // büyük ihtimalle bitti
 let popId = new Map(); // maç kimliği → sıra
@@ -160,10 +161,10 @@ function populerMaclar(fixtures, adet = 6) {
     const neden = [], v = hacim(f), lite = !!LIG[f.lg]?.lite;
     let p = (LIG_AGIRLIK[f.lg] ?? 0) - (lite ? 12 : 0);
     if (v) { p += 10 * Math.log10(v); neden.push(['altin', `${para(v)} eşleşti`]); }
-    else if (basket(f)) { if (f.lg === 'nba') p += 30 + (f.rank?.h && f.rank?.a ? Math.max(0, 30 - (f.rank.h + f.rank.a) / 2) / 3 : 0); } // NBA'de hacim yok: güçlü takımların maçı öne
+    else if (basket(f)) { if (f.lg === 'nba' || f.lg === 'euroleague') p += 30 + (f.rank?.h && f.rank?.a ? Math.max(0, 30 - (f.rank.h + f.rank.a) / 2) / 3 : 0); } // NBA ve EuroLeague'de hacim yok: güçlü takımların maçı öne
     else if (ligHacim.has(f.lg)) p += 10 * Math.log10(medyan(ligHacim.get(f.lg)) * 0.5);
     else if (LIG_AGIRLIK[f.lg]) p += 25;
-    const trVar = [f.home, f.away].some(t => trSet.has(String(t.id)));
+    const trVar = [f.home, f.away].some(t => trSet.has(String(t.id)) || (basket(f) && TR_BASKET.test(t.n)));
     if (trVar && f.lg !== 'tur.1') { p += 16; neden.push(['kirmizi', 'Türk takımı']); }
     if ([f.home, f.away].some(t => BUYUK_DORT.test(t.n))) { p += 10; if (f.lg === 'tur.1') neden.push(['kirmizi', 'Büyük maç']); }
     const zirve = basket(f) ? 8 : 4;
