@@ -1,30 +1,36 @@
-// Bahis Başkanı — paylaşım tablosu: maçın analizini Instagram ve X için PNG olarak çizer.
+// Bahis Başkanı — paylaşım tablosu: maçın analizini Instagram ve X için PNG poster olarak çizer.
 // Görsel tarayıcıda, canvas ile üretilir; sunucuya hiçbir şey gönderilmez.
-// Dil sitenin "maç gecesi yayını" teması: koyu üst bant, iki takım rengine bölünen şerit,
-// beyaz diskte arma, dar Archivo rakamlar, Schibsted Grotesk yazılar.
+// Kurgu yayın grafiği gibi: koyu zemin, iki takımın renginde çapraz bloklar ve armalar,
+// dev dar rakamlar, elektrik mavisi blokta Başkan'ın seçimi, altında hüküm, diğer seçimler ve rakamlar.
 
-const C = {
-  zemin: '#eceff4', panel: '#ffffff', panel2: '#f3f5f9', cizgi: '#e1e5ec', yazi: '#0f1320', yazi2: '#384052', soluk: '#667085',
-  vurgu: '#2f54ff', acik: '#8aa2ff', yesil: '#0c9a58', sari: '#c27c00', kirmizi: '#e0383c', mavi: '#2f6fe0', murekkep: '#0f1320', cx: '#d5dae3',
-};
-const FD = '"Schibsted Grotesk", system-ui, sans-serif', FN = 'Archivo, system-ui, sans-serif';
+const C = { zemin: '#0b0f1a', cizgi: 'rgba(255,255,255,.12)', yazi2: '#c9cfdd', soluk: '#8b93a7', vurgu: '#2f54ff', acik: '#8aa2ff', yesil: '#2fd27f', sari: '#ffc23d', kirmizi: '#ff5a5f', ink: '#0f1320' };
+const FD = '"Schibsted Grotesk", system-ui, sans-serif', FN = 'Archivo, "Arial Narrow", system-ui, sans-serif';
 export const BICIMLER = [
   { id: 'gonderi', ad: 'Instagram gönderi', alt: '4:5 · X\'te de tam görünür', w: 1080, h: 1350 },
   { id: 'hikaye', ad: 'Instagram hikâye', alt: '9:16', w: 1080, h: 1920 },
-  { id: 'yatay', ad: 'X (Twitter) yatay', alt: '16:9', w: 1600, h: 900 },
+  { id: 'yatay', ad: 'X (Twitter)', alt: '16:9', w: 1600, h: 900 },
 ];
-const ETIKET = { 'güvenli': ['yesil', 'rgba(12,154,88,.12)'], 'öne çıkan': ['vurgu', 'rgba(47,84,255,.11)'], 'riskli': ['kirmizi', 'rgba(224,56,60,.11)'], 'sürpriz': ['kirmizi', 'rgba(224,56,60,.11)'], 'piyasa': ['yazi2', 'rgba(56,64,82,.09)'] };
+const ETIKET = { 'güvenli': C.yesil, 'öne çıkan': C.acik, 'riskli': C.kirmizi, 'sürpriz': C.kirmizi, 'piyasa': C.yazi2 };
 const KALKAN = new Path2D('M20 2.5l13.5 5v11.2c0 8.3-5.4 14.6-13.5 18.8C11.9 33.3 6.5 27 6.5 18.7V7.5z');
 const YILDIZ = new Path2D('M20 9.8l2.5 5.3 5.8.7-4.3 4 1.1 5.7L20 22.7l-5.1 2.8 1.1-5.7-4.3-4 5.8-.7z');
 const sayiTR = (x, d = 2) => x == null ? '–' : Number(x).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const yuzde = p => p == null ? '–' : '%' + Math.round(p * 100);
 const adilOran = p => p > 0 ? sayiTR(Math.min(99, 1 / p)) : '–';
-const pRenk = p => p >= 0.7 ? C.yesil : p >= 0.55 ? C.sari : C.yazi2;
+const pRenk = p => p >= 0.7 ? C.yesil : p >= 0.55 ? C.sari : '#fff';
+const BUYUK = s => String(s || '').toLocaleUpperCase('tr');
 
 // ---- yardımcılar ------------------------------------------------------------------------
-function yaziTipi(x, agirlik, boy, aile = FD, dar = false) {
+// dar: true → condensed, 'x' → extra-condensed (Archivo'nun genişlik ekseni)
+function yt(x, agirlik, boy, aile = FD, dar = false) {
   x.font = `${agirlik} ${boy}px ${aile}`;
-  if ('fontStretch' in x) x.fontStretch = dar ? 'condensed' : 'normal';
+  const g = dar === 'x' ? 'extra-condensed' : dar ? 'condensed' : 'normal';
+  if ('fontStretch' in x) x.fontStretch = g; else if (dar) x.font = `${g} ${agirlik} ${boy}px ${aile}`;
+}
+// metin genişliğe sığana kadar puntoyu küçültür; kullanılan puntoyu döner
+function sigBoy(x, metin, en, agirlik, boy, enAz, aile = FN, dar = true) {
+  let b = boy; yt(x, agirlik, b, aile, dar);
+  while (b > enAz && x.measureText(metin).width > en) { b -= 2; yt(x, agirlik, b, aile, dar); }
+  return b;
 }
 function yuvarlak(x, a, b, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -32,26 +38,24 @@ function yuvarlak(x, a, b, w, h, r) {
 }
 function satirla(x, metin, en) {
   const out = []; let s = '';
-  for (const k of String(metin || '').split(/\s+/).filter(Boolean)) {
-    const t = s ? s + ' ' + k : k;
-    if (x.measureText(t).width <= en || !s) s = t; else { out.push(s); s = k; }
-  }
-  if (s) out.push(s);
-  return out;
+  for (const k of String(metin || '').split(/\s+/).filter(Boolean)) { const t = s ? s + ' ' + k : k; if (x.measureText(t).width <= en || !s) s = t; else { out.push(s); s = k; } }
+  if (s) out.push(s); return out;
 }
-// metni en çok n satıra sığdırır: önce cümle sınırında keser, olmazsa son satırı üç noktayla bitirir
+function kirp(x, metin, en) { let s = String(metin || ''); if (x.measureText(s).width <= en) return s; while (s && x.measureText(s + '…').width > en) s = s.slice(0, -1); return s.trimEnd() + '…'; }
+// en çok n satır: önce cümle sınırında keser, olmazsa son satır üç noktayla biter
 function sigdir(x, metin, en, n) {
   const hepsi = satirla(x, metin, en); if (hepsi.length <= n) return hepsi;
   const cumle = String(metin).split(/(?<=[.!?])\s+/); let al = '';
   for (const c of cumle) { const t = al ? al + ' ' + c : c; if (satirla(x, t, en).length <= n) al = t; else break; }
   if (al) return satirla(x, al, en);
-  const sat = hepsi.slice(0, n); let son = sat[n - 1];
-  while (son && x.measureText(son + '…').width > en) son = son.replace(/\s*\S+$/, '');
-  sat[n - 1] = (son || '') + '…'; return sat;
+  const sat = hepsi.slice(0, n); sat[n - 1] = kirp(x, hepsi.slice(n - 1).join(' '), en); return sat;
 }
-function kirp(x, metin, en) { let s = String(metin || ''); if (x.measureText(s).width <= en) return s; while (s && x.measureText(s + '…').width > en) s = s.slice(0, -1); return s.trimEnd() + '…'; }
-const parlaklik = hex => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; };
-const ustRenk = hex => parlaklik(hex) > 0.62 ? C.yazi : '#ffffff';
+const rgb = hex => { const n = parseInt(String(hex).slice(1, 7), 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const parlaklik = hex => { const [r, g, b] = rgb(hex); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+const ustRenk = hex => parlaklik(hex) > 0.6 ? C.ink : '#fff';
+const saydam = (hex, a) => `rgba(${rgb(hex).join(',')},${a})`;
+// koyu zeminde kaybolan çok koyu takım rengi (siyah forma) açık griye döner
+const blokRengi = hex => parlaklik(hex) < 0.06 ? '#e6e9ef' : hex;
 function resimAl(url) {
   if (!url) return Promise.resolve(null);
   return new Promise(res => {
@@ -63,209 +67,194 @@ function resimAl(url) {
 }
 async function yaziHazir() {
   if (!document.fonts?.load) return;
-  const ornek = 'BAHİS BAŞKANI ğüşıöçĞÜŞİÖÇ 0123456789%–·';
-  await Promise.race([
-    Promise.all(['400', '600', '700', '800'].map(a => document.fonts.load(`${a} 32px "Schibsted Grotesk"`, ornek)).concat(document.fonts.load('700 32px Archivo', ornek))),
-    new Promise(r => setTimeout(r, 3000)),
-  ]).catch(() => {});
+  const o = 'BAHİS BAŞKANI ğüşıöçĞÜŞİÖÇ 0123456789%–·';
+  await Promise.race([Promise.all([...['500', '600', '700', '800'].map(a => document.fonts.load(`${a} 32px "Schibsted Grotesk"`, o)), document.fonts.load('800 32px Archivo', o), document.fonts.load('700 32px Archivo', o)]), new Promise(r => setTimeout(r, 3000))]).catch(() => {});
+}
+// yayın grafiği dokusu: ince çapraz çizgiler
+function doku(x, a, b, w, h, bas = 0, alfa = 0.055) {
+  x.save(); x.beginPath(); x.rect(a, b, w, h); x.clip(); x.lineWidth = 2; x.strokeStyle = `rgba(255,255,255,${alfa})`;
+  for (let i = bas - h; i < w + h; i += 22) { x.beginPath(); x.moveTo(a + i, b + h); x.lineTo(a + i + h * 0.36, b); x.stroke(); }
+  x.restore();
 }
 
 // ---- parçalar -------------------------------------------------------------------------
-function ustBant(x, v, a, b, w, h, k, cy = b + h / 2) {
-  x.fillStyle = C.murekkep; x.fillRect(a, b, w, h);
-  const p = 48 * k, s = 46 * k / 40;
-  x.save(); x.translate(a + p, cy - 20 * s); x.scale(s, s);
+function marka(x, a, cy, s) {
+  x.save(); x.translate(a, cy - s / 2); x.scale(s / 40, s / 40);
   x.fillStyle = '#1b2131'; x.fill(KALKAN); x.strokeStyle = C.acik; x.lineWidth = 2.2; x.lineJoin = 'round'; x.stroke(KALKAN);
   x.fillStyle = C.acik; x.fill(YILDIZ); x.beginPath(); x.moveTo(13.5, 29.2); x.lineTo(26.5, 29.2); x.lineWidth = 2; x.lineCap = 'round'; x.stroke();
   x.restore();
-  x.textBaseline = 'middle'; yaziTipi(x, 800, 27 * k);
-  const mx = a + p + 58 * k; x.fillStyle = '#fff'; x.fillText('BAHİS', mx, cy + 1);
-  x.fillStyle = C.acik; x.fillText('BAŞKANI', mx + x.measureText('BAHİS ').width, cy + 1);
-  x.textAlign = 'right';
-  yaziTipi(x, 650, 24 * k); x.fillStyle = '#fff'; x.fillText(kirp(x, v.lig, w * 0.42), a + w - p, cy - 15 * k);
-  yaziTipi(x, 500, 21 * k); x.fillStyle = '#a3acc0'; x.fillText(v.tarih, a + w - p, cy + 16 * k);
+  x.textBaseline = 'middle'; yt(x, 800, Math.round(s * 0.56)); const mx = a + s * 1.2;
+  x.fillStyle = '#fff'; x.fillText('BAHİS', mx, cy + 1); x.fillStyle = C.acik; x.fillText('BAŞKANI', mx + x.measureText('BAHİS ').width, cy + 1);
+  x.textBaseline = 'alphabetic';
+}
+function ust(x, v, w, cy) {
+  marka(x, 48, cy, 48);
+  x.textAlign = 'right'; x.textBaseline = 'middle'; yt(x, 700, 21);
+  x.fillStyle = C.yazi2; x.fillText(kirp(x, BUYUK(`${v.lig}  ·  ${v.tarih}`), w * 0.56), w - 48, cy + 1);
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
 }
 
-// iki takım rengine 110 derece açıyla bölünen şerit + disklerde armalar + adlar + beklenen skor
-function karsilasma(x, v, a, b, w, k, armalar) {
-  const dar = w < 900, bh = (dar ? 150 : 148) * k, r = (dar ? 60 : 70) * k, cx1 = a + w * 0.22, cx2 = a + w * 0.78, cy = b + bh, kay = bh * Math.tan(20 * Math.PI / 180) / 2;
-  x.save(); x.beginPath(); x.rect(a, b, w, bh); x.clip();
-  x.fillStyle = v.ev.renk; x.fillRect(a, b, w, bh);
-  x.fillStyle = v.dep.renk; x.beginPath(); x.moveTo(a + w / 2 + kay, b); x.lineTo(a + w, b); x.lineTo(a + w, b + bh); x.lineTo(a + w / 2 - kay, b + bh); x.closePath(); x.fill();
+// iki takımın çapraz blokları, armalar, adlar; ortada beklenen skor rozeti
+function sahne(x, v, a, b, w, h, armalar) {
+  const re = blokRengi(v.ev.renk), rd = blokRengi(v.dep.renk), kay = h * 0.16;
+  x.save(); x.beginPath(); x.rect(a, b, w, h); x.clip();
+  x.fillStyle = re; x.fillRect(a, b, w, h);
+  x.fillStyle = rd; x.beginPath(); x.moveTo(a + w / 2 + kay, b); x.lineTo(a + w, b); x.lineTo(a + w, b + h); x.lineTo(a + w / 2 - kay, b + h); x.closePath(); x.fill();
+  // alttan koyuya inen gölge: adlar her renkte okunsun
+  const g = x.createLinearGradient(0, b + h * 0.45, 0, b + h); g.addColorStop(0, 'rgba(11,15,26,0)'); g.addColorStop(1, 'rgba(11,15,26,.55)');
+  x.fillStyle = g; x.fillRect(a, b, w, h);
   x.restore();
-  // diskler
-  for (const [cx, t, im] of [[cx1, v.ev, armalar[0]], [cx2, v.dep, armalar[1]]]) {
-    x.save(); x.shadowColor = 'rgba(15,19,32,.22)'; x.shadowBlur = 22 * k; x.shadowOffsetY = 6 * k;
-    x.beginPath(); x.arc(cx, cy, r + 6 * k, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.restore();
-    if (im) {
-      const m = r * 1.22, o = Math.min(m / im.naturalWidth, m / im.naturalHeight), iw = im.naturalWidth * o, ih = im.naturalHeight * o;
-      x.drawImage(im, cx - iw / 2, cy - ih / 2, iw, ih);
-    } else {
-      yaziTipi(x, 800, 44 * k); x.fillStyle = C.yazi2; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillText((t.n || '?').slice(0, 2).toUpperCase(), cx, cy + 2); x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-    }
-  }
-  // adlar, sıra/rekor, form
-  const adEn = w * (dar ? 0.34 : 0.38); let enAlt = cy + r;
-  for (const [cx, t] of [[cx1, v.ev], [cx2, v.dep]]) {
-    yaziTipi(x, 700, (dar ? 30 : 36) * k); x.fillStyle = C.yazi; x.textAlign = 'center';
-    const sat = sigdir(x, t.n, adEn, 2); let y = cy + r + 48 * k;
-    for (const s of sat) { x.fillText(s, cx, y); y += 40 * k; }
-    y += 2 * k;
-    const fm = [...(t.form || '')].slice(0, 5), d = 15 * k, ara = 7 * k;
-    yaziTipi(x, 500, 22 * k); x.fillStyle = C.soluk;
-    const alt = t.alt || '', aw = alt ? x.measureText(alt).width + 14 * k : 0, fw = fm.length ? fm.length * d + (fm.length - 1) * ara : 0;
-    let sx = cx - (aw + fw) / 2;
-    if (alt) { x.textAlign = 'left'; x.fillText(alt, sx, y); sx += aw; }
-    for (const c of fm) { x.beginPath(); x.arc(sx + d / 2, y - 8 * k, d / 2, 0, Math.PI * 2); x.fillStyle = c === 'G' ? C.yesil : c === 'M' ? C.kirmizi : '#94a59a'; x.fill(); sx += d + ara; }
-    x.textAlign = 'left'; enAlt = Math.max(enAlt, y + 8 * k);
-  }
-  // ortada beklenen skor
-  const ox = a + w / 2, oy = cy + (dar ? 44 : 60) * k;
-  yaziTipi(x, 700, (dar ? 66 : 92) * k, FN, true); x.fillStyle = C.yazi; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(`${v.bek.h}–${v.bek.a}`, ox, oy);
-  yaziTipi(x, 500, 21 * k); x.fillStyle = C.soluk; x.textBaseline = 'alphabetic'; x.fillText(v.bek.ad, ox, oy + (dar ? 50 : 64) * k);
-  x.textAlign = 'left';
-  return enAlt;
-}
-
-// olasılık çubuğu: her parça kendi takımının renginde, altında ad ve iddaa oranı
-function olasilikCubugu(x, v, a, b, w, k) {
-  const h = 58 * k, ara = 4 * k, n = v.olas.length, enAz = 92 * k;
-  const top = v.olas.reduce((s, o) => s + o.p, 0) || 1;
-  let ws = v.olas.map(o => Math.max(enAz, (w - ara * (n - 1)) * o.p / top));
-  const fazla = ws.reduce((s, q) => s + q, 0) + ara * (n - 1) - w; if (fazla > 0) { const ac = ws.map(q => Math.max(0, q - enAz)), ta = ac.reduce((s, q) => s + q, 0) || 1; ws = ws.map((q, i) => q - fazla * ac[i] / ta); }
-  let sx = a; const en = Math.max(...v.olas.map(o => o.p));
-  x.save(); yuvarlak(x, a, b, w, h, 14 * k); x.clip();
-  v.olas.forEach((o, i) => {
-    x.fillStyle = o.renk; x.fillRect(sx, b, ws[i], h);
-    yaziTipi(x, 700, 34 * k, FN, true); x.fillStyle = ustRenk(o.renk); x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(yuzde(o.p), sx + ws[i] / 2, b + h / 2 + 1); sx += ws[i] + ara;
+  doku(x, a, b, w, h);
+  x.strokeStyle = C.zemin; x.lineWidth = 10; x.beginPath(); x.moveTo(a + w / 2 + kay, b - 2); x.lineTo(a + w / 2 - kay, b + h + 2); x.stroke();
+  const r = Math.min(h * 0.23, w * 0.12), cy = b + h * (w < h ? 0.4 : 0.36);
+  [[a + w * 0.24, v.ev, armalar[0]], [a + w * 0.76, v.dep, armalar[1]]].forEach(([cx, t, im]) => {
+    x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 30; x.shadowOffsetY = 10;
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.restore();
+    if (im) { const m = r * 1.3, o = Math.min(m / im.naturalWidth, m / im.naturalHeight); x.drawImage(im, cx - im.naturalWidth * o / 2, cy - im.naturalHeight * o / 2, im.naturalWidth * o, im.naturalHeight * o); }
+    else { yt(x, 800, Math.round(r * 0.7), FN, true); x.fillStyle = C.ink; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(BUYUK(t.n).slice(0, 3), cx, cy + 2); x.textBaseline = 'alphabetic'; }
+    const ad = BUYUK(t.n), boy = sigBoy(x, ad, w * 0.42, 800, Math.min(Math.round(h * 0.135), Math.round(w * 0.075)), 28, FN, true);
+    const ny = cy + r + boy * 0.92 + h * 0.035;
+    x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 12; x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(ad, cx, ny); x.restore();
+    // sıra/rekor ve form noktaları
+    const fm = [...(t.form || '')].slice(0, 5), d = Math.round(Math.min(h * 0.034, w * 0.017)), ara = d * 0.5;
+    yt(x, 700, Math.round(Math.min(h * 0.046, w * 0.022))); const alt = t.alt || '', aw = alt ? x.measureText(alt).width + d * 0.8 : 0, fw = fm.length ? fm.length * (d + ara) - ara : 0;
+    let sx = cx - (aw + fw) / 2; const fy = ny + Math.min(h * 0.08, w * 0.04);
+    x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,.9)'; if (alt) { x.fillText(alt, sx, fy); sx += aw; }
+    for (const c of fm) { x.beginPath(); x.arc(sx + d / 2, fy - d * 0.4, d / 2, 0, Math.PI * 2); x.fillStyle = c === 'G' ? '#22c06d' : c === 'M' ? '#f0474c' : '#aab2c0'; x.fill(); x.lineWidth = 2.5; x.strokeStyle = 'rgba(255,255,255,.85)'; x.stroke(); sx += d + ara; }
   });
-  x.restore();
-  sx = a; let y = b + h + 34 * k;
-  v.olas.forEach((o, i) => {
-    const mx = sx + ws[i] / 2; x.textAlign = i === 0 ? 'left' : i === n - 1 ? 'right' : 'center';
-    const tx = i === 0 ? sx : i === n - 1 ? sx + ws[i] : mx;
-    // ad ve iddaa oranı tek satırda: "MS 1  iddaa 1,75"
-    yaziTipi(x, 500, 20 * k); const it = o.idd ? `iddaa ${sayiTR(o.idd)}` : '', iw = it ? x.measureText(it).width + 12 * k : 0;
-    yaziTipi(x, o.p === en ? 650 : 500, 22 * k); x.fillStyle = o.p === en ? C.yazi : C.yazi2; x.textBaseline = 'alphabetic';
-    const ad = kirp(x, o.ad, w / n - 12 * k - iw), aw = x.measureText(ad).width, sol = x.textAlign === 'left' ? tx : x.textAlign === 'right' ? tx - aw - iw : tx - (aw + iw) / 2;
-    x.textAlign = 'left'; x.fillText(ad, sol, y);
-    if (it) { yaziTipi(x, 500, 20 * k); x.fillStyle = C.soluk; x.fillText(it, sol + aw + 12 * k, y); }
-    sx += ws[i] + ara;
-  });
-  x.textAlign = 'left';
-  return b + h + 42 * k;
+  // skor rozeti: iki armanın arasındaki boşluğa sığar
+  const skor = `${v.bek.h}–${v.bek.a}`, bosluk = w * 0.52 - 2 * r - 36;
+  const sb = sigBoy(x, skor, bosluk - 48, 800, Math.round(h * 0.26), 40, FN, 'x'), sw = Math.min(bosluk, x.measureText(skor).width + 56), shh = sb * 1.42;
+  const sx0 = a + w / 2 - sw / 2, sy0 = cy - shh * 0.5;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 28; x.shadowOffsetY = 10; yuvarlak(x, sx0, sy0, sw, shh, 16); x.fillStyle = C.zemin; x.fill(); x.restore();
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; yt(x, 800, sb, FN, 'x'); x.fillText(skor, a + w / 2, sy0 + shh * 0.43);
+  yt(x, 700, Math.max(14, Math.round(sb * 0.16))); x.fillStyle = C.acik; x.fillText(BUYUK(v.bek.ad), a + w / 2, sy0 + shh * 0.84);
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
 }
 
-function kart(x, a, b, w, h, k) {
-  x.save(); x.shadowColor = 'rgba(15,19,32,.06)'; x.shadowBlur = 10 * k; x.shadowOffsetY = 2 * k;
-  yuvarlak(x, a, b, w, h, 22 * k); x.fillStyle = C.panel; x.fill(); x.restore();
-}
-function baslik(x, metin, a, y, k, rozet) {
-  yaziTipi(x, 700, 27 * k); x.fillStyle = C.yazi; x.fillText(metin, a, y);
-  if (rozet) {
-    const bx = a + x.measureText(metin).width + 14 * k; yaziTipi(x, 650, 19 * k);
-    const rw = x.measureText(rozet[0]).width + 22 * k; yuvarlak(x, bx, y - 24 * k, rw, 32 * k, 9 * k);
-    x.fillStyle = rozet[2]; x.fill(); x.fillStyle = rozet[1]; x.fillText(rozet[0], bx + 11 * k, y - 2 * k);
-  }
-}
-
-// bölümler: her biri { yuk(en) → yükseklik, ciz(a, b, en) } ; yer yetmezse önemsizler atılır
-function hukumBolum(x, v, k, maxSat) {
-  const p = 28 * k; let sat;
+// bloklar: { yuk(en) → yükseklik, ciz(a, b, en, h), tam? } — tam olanlar kenardan kenara uzanır
+function olasilikBlok(x, v) {
+  const n = v.olas.length, enY = Math.max(...v.olas.map(q => q.p));
   return {
-    yuk(en) { yaziTipi(x, 450, 27 * k); sat = sigdir(x, v.hukum, en - 2 * p, maxSat); return p + 30 * k + 16 * k + sat.length * 38 * k + p - 8 * k; },
-    ciz(a, b, en, h) {
-      kart(x, a, b, en, h, k); baslik(x, 'Başkanın hükmü', a + p, b + p + 22 * k, k, v.rozet);
-      yaziTipi(x, 450, 27 * k); x.fillStyle = C.yazi2; let y = b + p + 30 * k + 16 * k + 26 * k;
-      for (const s of sat) { x.fillText(s, a + p, y); y += 38 * k; }
-    },
-  };
-}
-function secimBolum(x, v, k, n) {
-  const p = 28 * k, rh = 66 * k, xs = v.secimler.slice(0, n);
-  if (!xs.length) return null;
-  return {
-    yuk: () => p + 30 * k + 12 * k + xs.length * rh + p - 14 * k,
-    ciz(a, b, en, h) {
-      kart(x, a, b, en, h, k);
-      baslik(x, 'Başkanın seçimleri', a + p, b + p + 22 * k, k);
-      yaziTipi(x, 500, 19 * k); x.fillStyle = C.soluk; x.textAlign = 'right'; x.fillText('model · adil oran' + (xs.some(s => s.idd) ? ' · iddaa' : ''), a + en - p, b + p + 20 * k); x.textAlign = 'left';
-      let y = b + p + 30 * k + 12 * k;
-      xs.forEach((s, i) => {
-        if (i) { x.fillStyle = C.cizgi; x.fillRect(a + p, y, en - 2 * p, 2 * k); }
-        const my = y + rh / 2, [rk, zem] = ETIKET[s.tag] || ETIKET['piyasa'];
-        // sağ: yüzde, adil oran, iddaa
-        let sag = a + en - p; x.textAlign = 'right'; x.textBaseline = 'middle';
-        if (s.idd) {
-          const deger = s.p > 0 && s.idd * s.p > 1.03; yaziTipi(x, 700, 24 * k, FN, true);
-          const t = sayiTR(s.idd), tw = x.measureText(t).width + 20 * k;
-          yuvarlak(x, sag - tw, my - 19 * k, tw, 38 * k, 10 * k); x.fillStyle = deger ? 'rgba(12,154,88,.12)' : C.panel2; x.fill();
-          x.fillStyle = deger ? C.yesil : C.yazi; x.fillText(t, sag - 10 * k, my + 1); sag -= tw + 18 * k;
-        }
-        yaziTipi(x, 500, 22 * k); x.fillStyle = C.soluk; x.fillText(adilOran(s.p), sag, my + 2 * k); sag -= x.measureText(adilOran(s.p)).width + 16 * k;
-        yaziTipi(x, 700, 42 * k, FN, true); x.fillStyle = pRenk(s.p); x.fillText(yuzde(s.p), sag, my + 1); sag -= x.measureText(yuzde(s.p)).width + 22 * k;
-        // sol: etiket + seçim adı
-        x.textAlign = 'left'; yaziTipi(x, 650, 18 * k);
-        const ew = x.measureText(s.tag || '').width + 18 * k;
-        if (s.tag) { yuvarlak(x, a + p, my - 15 * k, ew, 30 * k, 8 * k); x.fillStyle = zem; x.fill(); x.fillStyle = C[rk]; x.fillText(s.tag, a + p + 9 * k, my + 1); }
-        const lx = a + p + (s.tag ? ew + 14 * k : 0);
-        yaziTipi(x, 650, 27 * k); x.fillStyle = C.yazi; x.fillText(kirp(x, s.label, sag - lx), lx, my + 1);
-        x.textBaseline = 'alphabetic'; y += rh;
-      });
-    },
-  };
-}
-function sayiBolum(x, v, k) {
-  const xs = v.sayilar.filter(s => s && s[1] != null).slice(0, 4); if (!xs.length) return null;
-  const h = 112 * k;
-  return {
-    yuk: () => h,
+    yuk: () => 176,
     ciz(a, b, en) {
-      const ara = 14 * k, kw = (en - ara * (xs.length - 1)) / xs.length;
-      xs.forEach(([ad, deger, alt], i) => {
-        const kx = a + i * (kw + ara); kart(x, kx, b, kw, h, k);
-        yaziTipi(x, 500, 20 * k); x.fillStyle = C.soluk; x.fillText(kirp(x, ad, kw - 40 * k), kx + 20 * k, b + 36 * k);
-        yaziTipi(x, 700, 44 * k, FN, true); x.fillStyle = C.yazi; x.fillText(kirp(x, deger, kw - 40 * k), kx + 20 * k, b + 84 * k);
-        if (alt) { const dw = x.measureText(deger).width; yaziTipi(x, 500, 19 * k); x.fillStyle = C.soluk; x.fillText(kirp(x, alt, kw - 52 * k - dw), kx + 30 * k + dw, b + 84 * k); }
+      const sut = en / n;
+      v.olas.forEach((o, i) => {
+        const tx = i === 0 ? a : i === n - 1 ? a + en : a + sut * i + sut / 2, ilk = o.p === enY;
+        x.textAlign = i === 0 ? 'left' : i === n - 1 ? 'right' : 'center';
+        yt(x, 800, 104, FN, 'x'); x.fillStyle = ilk ? '#fff' : '#7d859a'; x.fillText(yuzde(o.p), tx, b + 92);
+        yt(x, 700, 21); x.fillStyle = ilk ? '#fff' : C.soluk; x.fillText(kirp(x, BUYUK(o.ad), sut - 16), tx, b + 128);
+        if (o.idd) { yt(x, 600, 20); x.fillStyle = C.soluk; x.fillText(`iddaa ${sayiTR(o.idd)}`, tx, b + 156); }
+      });
+      // oran şeridi, takım renklerinde
+      const top = v.olas.reduce((s, o) => s + o.p, 0) || 1, ara = 4; let sx = a;
+      v.olas.forEach(o => { const wd = (en - ara * (n - 1)) * o.p / top; yuvarlak(x, sx, b + 166, Math.max(wd, 6), 10, 5); x.fillStyle = o.renk === '#d5dae3' ? '#4b5367' : blokRengi(o.renk); x.fill(); sx += wd + ara; });
+      x.textAlign = 'left';
+    },
+  };
+}
+// Başkan'ın seçimi: elektrik mavisi blok, dev yazı ve dev yüzde
+function anaSecimBlok(x, v) {
+  const s = v.secimler[0]; if (!s) return null; let sat, boy, pw;
+  return {
+    tam: true,
+    yuk(en) {
+      yt(x, 800, 124, FN, 'x'); pw = x.measureText(yuzde(s.p)).width;
+      const ic = en - 96 - pw - 40, metin = BUYUK(s.label);
+      for (boy = 86; ; boy -= 4) { yt(x, 800, boy, FN, true); sat = satirla(x, metin, ic); if ((sat.length <= 2 && sat.every(t => x.measureText(t).width <= ic)) || boy <= 50) break; }
+      if (sat.length > 2) sat = [sat[0], kirp(x, sat.slice(1).join(' '), ic)];
+      return 96 + sat.length * boy * 0.96 + 40;
+    },
+    ciz(a, b, en, h) {
+      x.fillStyle = C.vurgu; x.fillRect(a, b, en, h); doku(x, a, b, en, h, en * 0.55, 0.08);
+      const p = 48; yt(x, 800, 21); x.fillStyle = 'rgba(255,255,255,.82)'; x.fillText('BAŞKANIN SEÇİMİ', a + p, b + 56);
+      if (s.tag) { const tx = a + p + x.measureText('BAŞKANIN SEÇİMİ').width + 16, t = BUYUK(s.tag); yt(x, 800, 17); const tw = x.measureText(t).width + 22; yuvarlak(x, tx, b + 34, tw, 30, 7); x.fillStyle = '#fff'; x.fill(); x.fillStyle = C.vurgu; x.fillText(t, tx + 11, b + 55); }
+      yt(x, 800, boy, FN, true); x.fillStyle = '#fff'; let y = b + 96 + boy * 0.78;
+      for (const t of sat) { x.fillText(t, a + p, y); y += boy * 0.96; }
+      x.textAlign = 'right'; const sag = a + en - p, my = b + 40 + (h - 40) / 2;
+      yt(x, 800, 124, FN, 'x'); x.fillText(yuzde(s.p), sag, my + 26);
+      yt(x, 600, 21); x.fillStyle = 'rgba(255,255,255,.88)';
+      x.fillText(`adil oran ${adilOran(s.p)}${s.idd ? `  ·  iddaa ${sayiTR(s.idd)}` : ''}`, sag, my + 64);
+      x.textAlign = 'left';
+    },
+  };
+}
+function hukumBlok(x, v, maxSat) {
+  let sat;
+  return {
+    yuk(en) { yt(x, 500, 29); sat = sigdir(x, v.hukum, en, maxSat); return sat.length ? 46 + sat.length * 41 : 0; },
+    ciz(a, b) {
+      x.fillStyle = C.vurgu; x.fillRect(a, b + 2, 6, 20);
+      yt(x, 800, 21); x.fillStyle = '#fff'; x.fillText('BAŞKANIN HÜKMÜ', a + 18, b + 20);
+      if (v.rozet) { const [rt, rr] = v.rozet, tx = a + 18 + x.measureText('BAŞKANIN HÜKMÜ').width + 16, t = BUYUK(rt); yt(x, 800, 16); const tw = x.measureText(t).width + 20; yuvarlak(x, tx, b - 1, tw, 28, 7); x.fillStyle = rr === '#2f54ff' ? C.vurgu : rr === '#0c9a58' ? '#14955a' : '#e0383c'; x.fill(); x.fillStyle = '#fff'; x.fillText(t, tx + 10, b + 19); }
+      yt(x, 500, 29); x.fillStyle = C.yazi2; let y = b + 46 + 30;
+      for (const s of sat) { x.fillText(s, a, y); y += 41; }
+    },
+  };
+}
+function digerSecimBlok(x, v, n) {
+  const xs = v.secimler.slice(1, 1 + n); if (!xs.length) return null; const rh = 74;
+  return {
+    yuk: () => xs.length * rh,
+    ciz(a, b, en) {
+      xs.forEach((s, i) => {
+        const y = b + i * rh, my = y + rh / 2; x.fillStyle = C.cizgi; x.fillRect(a, y, en, 2);
+        x.textBaseline = 'middle'; x.textAlign = 'right'; let sag = a + en;
+        if (s.idd) { yt(x, 600, 20); const t = `iddaa ${sayiTR(s.idd)}`; x.fillStyle = C.soluk; x.fillText(t, sag, my + 2); sag -= x.measureText(t).width + 18; }
+        yt(x, 600, 20); x.fillStyle = C.soluk; const ad = `adil ${adilOran(s.p)}`; x.fillText(ad, sag, my + 2); sag -= x.measureText(ad).width + 20;
+        yt(x, 800, 54, FN, 'x'); x.fillStyle = pRenk(s.p); x.fillText(yuzde(s.p), sag, my + 3); sag -= x.measureText(yuzde(s.p)).width + 26;
+        x.textAlign = 'left'; let lx = a;
+        if (s.tag) { const r = ETIKET[s.tag] || C.yazi2, t = BUYUK(s.tag); yt(x, 800, 15); const tw = x.measureText(t).width + 18; yuvarlak(x, lx, my - 14, tw, 28, 7); x.fillStyle = saydam(r, 0.16); x.fill(); x.fillStyle = r; x.fillText(t, lx + 9, my + 1); lx += tw + 16; }
+        yt(x, 650, 29); x.fillStyle = '#fff'; x.fillText(kirp(x, s.label, sag - lx), lx, my + 1);
+        x.textBaseline = 'alphabetic';
       });
     },
   };
 }
-function notBolum(x, v, k, n) {
-  const p = 30 * k, xs = v.notlar.slice(0, n); if (!xs.length) return null; let sat;
+function sayiBlok(x, v) {
+  const xs = v.sayilar.filter(s => s && s[1] != null).slice(0, 4); if (!xs.length) return null;
   return {
-    yuk(en) { yaziTipi(x, 450, 24 * k); sat = xs.map(t => sigdir(x, t, en - 2 * p - 22 * k, 2)); return p + 30 * k + 14 * k + sat.reduce((s, l) => s + l.length * 34 * k + 14 * k, 0) + p - 18 * k; },
-    ciz(a, b, en, h) {
-      kart(x, a, b, en, h, k); baslik(x, 'Analiz', a + p, b + p + 22 * k, k);
-      yaziTipi(x, 450, 24 * k); let y = b + p + 30 * k + 14 * k + 24 * k;
-      for (const l of sat) {
-        x.fillStyle = C.vurgu; x.beginPath(); x.arc(a + p + 5 * k, y - 8 * k, 4.5 * k, 0, Math.PI * 2); x.fill();
-        x.fillStyle = C.yazi2; for (const s of l) { x.fillText(s, a + p + 22 * k, y); y += 34 * k; } y += 14 * k;
-      }
+    yuk: () => 124,
+    ciz(a, b, en) {
+      x.fillStyle = C.cizgi; x.fillRect(a, b, en, 2);
+      const kw = en / xs.length;
+      xs.forEach(([ad, deger, alt], i) => {
+        const kx = a + i * kw + (i ? 26 : 0), ken = kw - (i ? 26 : 0) - 12;
+        if (i) { x.fillStyle = C.cizgi; x.fillRect(a + i * kw, b + 28, 2, 80); }
+        yt(x, 700, 19); x.fillStyle = C.soluk; x.fillText(kirp(x, BUYUK(ad), ken), kx, b + 52);
+        sigBoy(x, deger, ken, 800, 64, 34, FN, 'x'); x.fillStyle = '#fff'; x.fillText(deger, kx, b + 112);
+        if (alt) { const dw = x.measureText(deger).width; yt(x, 600, 18); x.fillStyle = C.soluk; const t = kirp(x, alt, ken - dw - 10); if (t.length > 2) x.fillText(t, kx + dw + 10, b + 112); }
+      });
     },
   };
 }
-function altBilgi(x, v, a, b, w, h, k, cy = b + h / 2) {
-  x.fillStyle = C.murekkep; x.fillRect(a, b, w, h);
-  const p = 48 * k; x.textBaseline = 'middle';
-  yaziTipi(x, 750, 25 * k); x.fillStyle = '#fff'; x.fillText('algowai.shop', a + p, cy + 1);
-  x.textAlign = 'right'; yaziTipi(x, 500, 19 * k); x.fillStyle = '#a3acc0';
-  x.fillText(kirp(x, v.uyari ? '18+ · Bu ligde model zayıf; olasılıklar kaba göstergedir.' : '18+ · Olasılıklar istatistik modelidir, kazanç garantisi değildir.', w * 0.66), a + w - p, cy + 1);
+function notBlok(x, v, n) {
+  const xs = v.notlar.slice(0, n); if (!xs.length) return null; let sat;
+  return {
+    yuk(en) { yt(x, 500, 25); sat = xs.map(t => sigdir(x, t, en - 26, 2)); return 46 + sat.reduce((s, l) => s + l.length * 35 + 12, 0); },
+    ciz(a, b) {
+      x.fillStyle = C.vurgu; x.fillRect(a, b + 2, 6, 20);
+      yt(x, 800, 21); x.fillStyle = '#fff'; x.fillText('ANALİZ', a + 18, b + 20);
+      yt(x, 500, 25); let y = b + 46 + 28;
+      for (const l of sat) { x.fillStyle = C.acik; x.fillRect(a, y - 17, 8, 8); x.fillStyle = C.yazi2; for (const s of l) { x.fillText(s, a + 26, y); y += 35; } y += 12; }
+    },
+  };
+}
+function alt(x, v, w, b, h, cy) {
+  x.fillStyle = '#060912'; x.fillRect(0, b, w, h);
+  x.textBaseline = 'middle'; yt(x, 800, 25); x.fillStyle = '#fff'; x.fillText('ALGOWAI.SHOP', 48, cy);
+  x.textAlign = 'right'; yt(x, 500, 19); x.fillStyle = C.soluk;
+  x.fillText(kirp(x, v.uyari ? '18+ · Bu ligde model zayıf; olasılıklar kaba göstergedir.' : '18+ · Olasılıklar istatistik modelidir, kazanç garantisi değildir.', w * 0.62), w - 48, cy);
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
 }
-
-// sıra: [bölüm, öncelik]; yer yetmezse en düşük öncelikli olan atılır, kalan boşluk araya dağıtılır
-function yerlestir(bolumler, a, b, en, yer, ara, serbest = false) {
-  let xs = bolumler.filter(s => s && s[0]);
+// blokları dikey dizer; yer yetmezse önceliği en düşük olanı atar, kalan boşluğu aralara paylaştırır
+function yerlestir(bloklar, a, b, en, yer, ara, tamA, tamEn) {
+  let xs = bloklar.filter(s => s && s[0]);
   for (;;) {
-    const hs = xs.map(([s]) => s.yuk(en)), top = hs.reduce((s, h) => s + h, 0) + ara * (xs.length - 1);
+    const hs = xs.map(([s]) => s.yuk(s.tam ? tamEn : en)), top = hs.reduce((s, h) => s + h, 0) + ara * (xs.length - 1);
     if (top <= yer || xs.length <= 1) {
-      const bos = Math.max(0, yer - top), ek = serbest ? bos / (xs.length + 1) : Math.min(bos / Math.max(1, xs.length + 1), ara * 1.4);
-      let y = b + ek; xs.forEach(([s], i) => { s.ciz(a, y, en, hs[i]); y += hs[i] + ara + ek; });
+      const ek = Math.min(Math.max(0, yer - top) / (xs.length + 1), ara * 1.5);
+      let y = b + ek; xs.forEach(([s], i) => { s.ciz(s.tam ? tamA : a, y, s.tam ? tamEn : en, hs[i]); y += hs[i] + ara + ek; });
       return;
     }
     const enDusuk = Math.min(...xs.map(([, o]) => o)), at = xs.findIndex(([, o]) => o === enDusuk); xs = xs.filter((_, i) => i !== at);
@@ -277,73 +266,58 @@ export async function tabloCiz(v, bicim) {
   await yaziHazir();
   const armalar = await Promise.all([resimAl(v.ev.logo), resimAl(v.dep.logo)]);
   const cv = document.createElement('canvas'); cv.width = B.w; cv.height = B.h;
-  const x = cv.getContext('2d'); x.fillStyle = B.id === 'yatay' ? C.zemin : C.panel; x.fillRect(0, 0, B.w, B.h);
-  // hikâyede Instagram'ın üst (profil) ve alt (yanıt kutusu) arayüzü ~250 piksel örter: marka ve alt yazı güvenli bölgede durur
-  const hik = B.id === 'hikaye', k = hik ? 1.06 : 1, ustH = hik ? 228 : 104, altH = hik ? 204 : 84, p = 48 * k;
-  ustBant(x, v, 0, 0, B.w, ustH, k, hik ? ustH - 62 : undefined);
+  const x = cv.getContext('2d'); x.fillStyle = C.zemin; x.fillRect(0, 0, B.w, B.h);
   if (B.id === 'yatay') {
-    // sol sütun: karşılaşma ve olasılıklar; sağ sütun: hüküm, seçimler, sayılar
-    const solW = 700;
-    x.fillStyle = C.panel; x.fillRect(0, ustH, solW, B.h - ustH - altH);
-    const y1 = karsilasma(x, v, 0, ustH, solW, k, armalar);
-    olasilikCubugu(x, v, p, Math.max(y1 + 26 * k, B.h - altH - 150 * k), solW - 2 * p, k);
-    yerlestir([[hukumBolum(x, v, k, 4), 3], [secimBolum(x, v, k, 3), 4], [sayiBolum(x, v, k), 1]], solW + 36 * k, ustH + 28 * k, B.w - solW - 36 * k - p, B.h - ustH - altH - 56 * k, 18 * k);
+    const ustH = 84, altH = 72, solW = 760;
+    ust(x, v, B.w, ustH / 2);
+    sahne(x, v, 0, ustH, solW, B.h - ustH - altH, armalar);
+    yerlestir([[olasilikBlok(x, v), 5], [anaSecimBlok(x, v), 6], [digerSecimBlok(x, v, 2), 3], [sayiBlok(x, v), 2]], solW + 48, ustH + 6, B.w - solW - 96, B.h - ustH - altH - 12, 18, solW, B.w - solW);
+    alt(x, v, B.w, B.h - altH, altH, B.h - altH / 2);
   } else {
-    const y1 = karsilasma(x, v, 0, ustH, B.w, k, armalar);
-    // karşılaşma bölümünün beyaz zemini, şeridin altından olasılık çubuğuna kadar
-    const y2 = olasilikCubugu(x, v, p, y1 + 30 * k, B.w - 2 * p, k);
-    x.fillStyle = C.zemin; x.fillRect(0, y2 + 14 * k, B.w, B.h - altH - y2 - 14 * k);
-    const bas = y2 + 30 * k, yer = B.h - altH - 30 * k - bas;
+    // hikâyede Instagram'ın üst (profil) ve alt (yanıt) arayüzü yaklaşık 220 pikseli örter: marka ve alt yazı o bölgenin dışında
+    const hik = B.id === 'hikaye', ustH = hik ? 220 : 92, altH = hik ? 204 : 78, sahneH = hik ? 480 : 400;
+    ust(x, v, B.w, hik ? ustH - 58 : ustH / 2);
+    sahne(x, v, 0, ustH, B.w, sahneH, armalar);
+    const bas = ustH + sahneH + 16;
     yerlestir([
-      [hukumBolum(x, v, k, hik ? 6 : 3), 5],
-      [secimBolum(x, v, k, hik ? 5 : 3), 6],
-      [sayiBolum(x, v, k), 2],
-      hik ? [notBolum(x, v, k, 2), 1] : null,
-    ], p, bas, B.w - 2 * p, yer, 22 * k, hik);
+      [olasilikBlok(x, v), 6], [anaSecimBlok(x, v), 7], [hukumBlok(x, v, hik ? 3 : 2), 5],
+      [sayiBlok(x, v), 4], [digerSecimBlok(x, v, 2), hik ? 3 : 2], hik ? [notBlok(x, v, 2), 1] : null,
+    ], 48, bas, B.w - 96, B.h - altH - bas - 10, 22, 0, B.w);
+    alt(x, v, B.w, B.h - altH, altH, hik ? B.h - altH + 58 : B.h - altH / 2);
   }
-  altBilgi(x, v, 0, B.h - altH, B.w, altH, k, hik ? B.h - altH + 58 : undefined);
   return cv;
 }
 
-// ---- pencere ----------------------------------------------------------------------------
-let dlg = null, son = null;
-const dosyaAdi = (v, b) => `bahis-baskani-${[v.ev.n, v.dep.n].map(s => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).join('-')}-${b}.png`;
-function pencere() {
-  if (dlg) return dlg;
-  dlg = document.createElement('dialog'); dlg.className = 'tablo-dlg'; dlg.setAttribute('aria-labelledby', 'tabloBaslik');
-  dlg.innerHTML = `<div class="td-bas"><h2 id="tabloBaslik">Paylaşım tablosu</h2><button type="button" class="td-kapat" data-tkapat aria-label="Kapat">×</button></div>
-    <div class="td-bicim" role="radiogroup" aria-label="Görsel biçimi">${BICIMLER.map(b => `<button type="button" role="radio" data-bicim="${b.id}"><b>${b.ad}</b><small>${b.alt} · ${b.w}×${b.h}</small></button>`).join('')}</div>
-    <div class="td-onizleme" aria-live="polite"><p class="soluk">Hazırlanıyor…</p></div>
-    <div class="td-eylem"><button type="button" class="td-paylas" data-tpaylas hidden>Paylaş</button><a class="td-indir" data-tindir download aria-disabled="true">PNG indir</a></div>
-    <p class="soluk td-not">Görsel bu cihazda oluşturulur. Telefonda “Paylaş” ile doğrudan Instagram'a ya da X'e gönderebilirsin; bilgisayarda indirip yükle. iddaa oranları sayfa açıldığı andaki bültenden gelir.</p>`;
-  document.body.append(dlg);
-  dlg.addEventListener('click', e => {
-    if (e.target === dlg || e.target.closest('[data-tkapat]')) { dlg.close(); return; }
-    const b = e.target.closest('[data-bicim]'); if (b && son) { ciz(son.v, b.dataset.bicim); return; }
-    if (e.target.closest('[data-tpaylas]') && son?.dosya) navigator.share({ files: [son.dosya], title: son.baslik }).catch(() => {});
-  });
-  dlg.addEventListener('close', () => { if (son?.url) URL.revokeObjectURL(son.url); son = null; });
-  return dlg;
-}
-async function ciz(v, bicim) {
-  try { localStorage.setItem('bb-tablo', bicim); } catch { /* özel sekme */ }
-  for (const b of dlg.querySelectorAll('[data-bicim]')) b.setAttribute('aria-checked', String(b.dataset.bicim === bicim));
-  const on = dlg.querySelector('.td-onizleme'), ind = dlg.querySelector('[data-tindir]'), pay = dlg.querySelector('[data-tpaylas]');
-  on.classList.add('yukleniyor'); ind.setAttribute('aria-disabled', 'true');
-  const cv = await tabloCiz(v, bicim);
-  if (!son || son.v !== v) return;
-  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${v.ev.n} – ${v.dep.n} paylaşım tablosu`);
-  on.replaceChildren(cv); on.classList.remove('yukleniyor'); on.dataset.bicim = bicim;
-  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-  if (!blob || !son || son.v !== v) return;
-  if (son.url) URL.revokeObjectURL(son.url);
-  son.url = URL.createObjectURL(blob); son.dosya = new File([blob], dosyaAdi(v, bicim), { type: 'image/png' });
-  ind.href = son.url; ind.download = son.dosya.name; ind.removeAttribute('aria-disabled');
-  pay.hidden = !(navigator.canShare && navigator.canShare({ files: [son.dosya] }));
-}
-export function tabloAc(v) {
-  pencere(); son = { v, baslik: `${v.ev.n} – ${v.dep.n} · Bahis Başkanı` };
+// ---- sekme: biçim seçimi, önizleme, indir ve paylaş -----------------------------------------
+const dosyaAdi = (v, b) => `bahis-baskani-${[v.ev.n, v.dep.n].map(s => s.toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).join('-')}-${b}.png`;
+export function tabloKur(kok, v) {
   let b = 'gonderi'; try { b = localStorage.getItem('bb-tablo') || b; } catch { /* özel sekme */ }
-  if (!BICIMLER.some(x => x.id === b)) b = 'gonderi';
-  dlg.showModal(); ciz(v, b);
+  if (!BICIMLER.some(q => q.id === b)) b = 'gonderi';
+  kok.innerHTML = `<div class="tb-onizleme yukleniyor" aria-live="polite"><p class="soluk">Görsel hazırlanıyor…</p></div>
+    <div class="tb-yan">
+      <h3>Biçim</h3>
+      <div class="tb-bicim" role="radiogroup" aria-label="Görsel biçimi">${BICIMLER.map(q => `<button type="button" role="radio" aria-checked="false" data-bicim="${q.id}"><b>${q.ad}</b><small>${q.alt} · ${q.w}×${q.h}</small></button>`).join('')}</div>
+      <div class="tb-eylem"><button type="button" class="tb-paylas" data-tpaylas hidden>Paylaş</button><a class="tb-indir" data-tindir aria-disabled="true">PNG indir</a></div>
+      <p class="soluk tb-not">Görsel bu cihazda oluşturulur. Telefonda “Paylaş” ile doğrudan Instagram'a ya da X'e gönderebilirsin; bilgisayarda indirip yükle. iddaa oranları sayfa açıldığı andaki bültenden gelir.</p>
+    </div>`;
+  const durum = { url: null, dosya: null, sira: 0 };
+  async function ciz(bicim) {
+    const no = ++durum.sira; try { localStorage.setItem('bb-tablo', bicim); } catch { /* özel sekme */ }
+    for (const q of kok.querySelectorAll('[data-bicim]')) q.setAttribute('aria-checked', String(q.dataset.bicim === bicim));
+    const on = kok.querySelector('.tb-onizleme'), ind = kok.querySelector('[data-tindir]'), pay = kok.querySelector('[data-tpaylas]');
+    on.classList.add('yukleniyor'); ind.setAttribute('aria-disabled', 'true');
+    const cv = await tabloCiz(v, bicim); if (no !== durum.sira || !kok.isConnected) return;
+    cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${v.ev.n} – ${v.dep.n} paylaşım tablosu`);
+    on.replaceChildren(cv); on.classList.remove('yukleniyor'); on.dataset.bicim = bicim;
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png')); if (!blob || no !== durum.sira) return;
+    if (durum.url) URL.revokeObjectURL(durum.url);
+    durum.url = URL.createObjectURL(blob); durum.dosya = new File([blob], dosyaAdi(v, bicim), { type: 'image/png' });
+    ind.href = durum.url; ind.download = durum.dosya.name; ind.removeAttribute('aria-disabled');
+    pay.hidden = !(navigator.canShare && navigator.canShare({ files: [durum.dosya] }));
+  }
+  kok.addEventListener('click', e => {
+    const q = e.target.closest('[data-bicim]'); if (q) { ciz(q.dataset.bicim); return; }
+    if (e.target.closest('[data-tpaylas]') && durum.dosya) navigator.share({ files: [durum.dosya], title: `${v.ev.n} – ${v.dep.n} · Bahis Başkanı` }).catch(() => {});
+  });
+  ciz(b);
 }

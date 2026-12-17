@@ -2,7 +2,7 @@
 import { parseEvent, oneriler } from './canli.js';
 import { parseEventB, onerilerB, cdf } from './canli-b.js';
 import { iddaaYukle, iddaaHazir, basketOlasilik } from './iddaa.js';
-import { tabloAc } from './tablo.js';
+import { tabloKur } from './tablo.js';
 import { buildStates, allProbs, jointProb, scoreTable, GROUPS, labelOf, sel, countOver, poisAtLeast, COR_LINES, CARD_LINES } from './model.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -399,7 +399,7 @@ const bEtiket = (g, x) => g.id === 'btot' ? 'Toplam ' + x.label : x.label;
 const bGrup = (f, g, cls = '') => `<section class="kart grup ${cls}"><h3>${esc(g.name)}${g.note ? ` <small>${esc(g.note)}</small>` : ''}</h3><div class="izgara ${g.items.length === 3 ? 'uc' : 'iki'}">${g.items.map(x => secBtn(payload(f, `b:${x.k}`, bEtiket(g, x), { t: 'b', k: x.k, p: x.p }, x.p))).join('')}</div></section>`;
 const zayifNot = f => f.kupon === false ? `<p class="kart grup genis uyari-kutu"><b>Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; bu yüzden seçimleri hazır kuponlara alınmıyor. Olasılıkları temkinli oku.</p>` : '';
 function pageMatchB(f, tab) {
-  const TABS = [['ozet', 'Özet'], ['cizgi', 'Handikap · Toplam'], ['takim', 'Takım sayıları'], ['yari', 'İlk yarı']];
+  const TABS = [['ozet', 'Özet'], ['cizgi', 'Handikap · Toplam'], ['takim', 'Takım sayıları'], ['yari', 'İlk yarı'], ['tablo', 'Paylaşım tablosu']];
   if (!TABS.some(([k]) => k === tab)) tab = 'ozet';
   const g = id => f.mk.find(x => x.id === id), grup = (id, cls) => g(id) ? bGrup(f, g(id), cls) : '';
   const od = f.odds, fav = f.b.m >= 0 ? f.home : f.away;
@@ -420,6 +420,7 @@ function pageMatchB(f, tab) {
     <p class="soluk" style="font-size:13px">Basketbol modeli yalnızca skorlara bakar: sakatlık, dinlendirilen oyuncu ve kadro değişikliğini bilmez. Piyasa çizgisi olan maçlarda beklenti o çizgiyle harmanlanır. Oyuncu marketi yoktur.</p>`;
   } else if (tab === 'cizgi') body = `<div class="mac-duzen">${grup('bhnd', 'genis')}${grup('btot', 'genis')}</div><p class="soluk" style="font-size:13px">Handikapta eksi işaret, takımın o farktan fazla kazanması gerektiğini gösterir. Uzatmalar dahildir.</p>`;
   else if (tab === 'takim') body = `<div class="mac-duzen">${grup('btth')}${grup('btta')}</div>`;
+  else if (tab === 'tablo') body = tabloGovde(f);
   else body = g('biy') || g('biyt') ? `<div class="mac-duzen">${grup('biy')}${grup('biyt')}</div>` : `<p class="soluk">Bu ligde çeyrek skorları olmadığı için ilk yarı tahmini yok.</p>`;
   return `<a class="geri" href="#/">‹ Maçlar</a>
     <section class="kart mac-bas" ${renkAttr(f)}>
@@ -433,7 +434,6 @@ function pageMatchB(f, tab) {
       <div class="cubuk-ack" style="margin:0"><span>${esc(f.home.n)} kazanır</span><span>${esc(f.away.n)} kazanır</span></div>
     </section>
     ${basladi(f) ? `<a class="kart grup canli-bant" style="display:block;margin-top:12px" href="#/canli/${esc(f.id)}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>` : ''}
-    ${tabloBtn(f)}
     <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
 }
@@ -442,10 +442,11 @@ async function pageMatch(id, tab = 'ozet') {
   if (!f) return `<a class="geri" href="#/">‹ Maçlar</a><p class="soluk">Bu maç artık listede değil (başlamış ya da bitmiş olabilir).</p>`;
   if (basket(f)) return pageMatchB(f, tab);
   const pr = probsOf(f), st = statesOf(f), lite = !!f.lite;
-  const TABS = [['ozet', 'Özet'], ['mac', 'Maç sonucu'], ['gol', 'Gol'], ['yari', 'Yarılar'], ['kk', 'Korner · Kart'], ['oyuncu', 'Oyuncular']].filter(([k]) => !lite || (k !== 'kk' && k !== 'oyuncu'));
+  const TABS = [['ozet', 'Özet'], ['mac', 'Maç sonucu'], ['gol', 'Gol'], ['yari', 'Yarılar'], ['kk', 'Korner · Kart'], ['oyuncu', 'Oyuncular'], ['tablo', 'Paylaşım tablosu']].filter(([k]) => !lite || (k !== 'kk' && k !== 'oyuncu'));
   if (!TABS.some(([k]) => k === tab)) tab = 'ozet';
   let body = '';
-  if (tab === 'ozet') {
+  if (tab === 'tablo') body = tabloGovde(f);
+  else if (tab === 'ozet') {
     const od = f.odds;
     body = `<div class="mac-duzen">
       ${basladi(f) ? (canliYok(f.lg) ? '<p class="kart grup genis">Bu maç başladı. Bu ligde canlı skor kaynağı yok; aşağıdaki olasılıklar maç öncesine aittir.</p>' : `<a class="kart grup genis canli-bant" href="#/canli/${esc(f.id)}">Bu maç başladı. <b>Canlı ekran ve maç içi öneriler ›</b></a>`) : ''}
@@ -493,13 +494,19 @@ async function pageMatch(id, tab = 'ozet') {
       <div class="cubuk" style="margin-bottom:6px"><span class="c1" style="flex:${pr.ms1}">${pct(pr.ms1)}</span><span class="cx" style="flex:${pr.msx}">${pct(pr.msx)}</span><span class="c2" style="flex:${pr.ms2}">${pct(pr.ms2)}</span></div>
       <div class="cubuk-ack" style="margin:0"><span>MS 1</span><span>Beraberlik</span><span>MS 2</span></div>
     </section>
-    ${tabloBtn(f)}
     <div class="sekmeler" role="tablist">${TABS.map(([k, n]) => `<a class="sekme${tab === k ? ' aktif' : ''}" role="tab" aria-selected="${tab === k}" href="#/mac/${esc(f.id)}/${esc(k)}" data-yerinde="1">${n}</a>`).join('')}</div>
     ${body}`;
 }
 
 // ---- paylaşım tablosu: maçın analizini görsel olarak çizmek için gereken veri ------------
-const tabloBtn = f => `<button type="button" class="tablo-btn" data-tablo="${esc(f.id)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 9.5h17M9.5 9.5v11" stroke="currentColor" stroke-width="2"/></svg>Paylaşım tablosu<small>Instagram · X</small></button>`;
+const tabloGovde = f => `<section class="kart tb-kok" id="tabloKok" data-fid="${esc(f.id)}"><p class="soluk">Görsel hazırlanıyor…</p></section><p class="soluk" style="font-size:13px">Bu sekme maçın analizini Instagram ve X'te paylaşılacak bir görsele çevirir: beklenen skor, olasılıklar, Başkan'ın seçimi ve hükmü, iddaa oranları.</p>`;
+async function tabloSekme() {
+  const kok = $('#tabloKok'); if (!kok) return;
+  const d = await load('fikstur'), f = d.fixtures.find(x => x.id === kok.dataset.fid);
+  // iddaa oranları görselde de olsun: bülten henüz gelmediyse en çok 4 sn bekle
+  if (f && !iddaaHazir()) await Promise.race([iddaaYukle(d.fixtures, kadinLig).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+  if (f && kok.isConnected) tabloKur(kok, await tabloVeri(f));
+}
 async function tabloVeri(f) {
   const b = basket(f), I = iddaaHazir()?.m[f.id]?.o || {};
   // sitede çok açık renkler griye çekilir (beyaz kartta kaybolmasın); şeritte Türk takımları kendi rengiyle görünsün
@@ -1270,6 +1277,7 @@ async function route() {
   try {
     const html = !p ? await pageHome() : p === 'mac' ? await pageMatch(a, b) : p === 'kuponlar' ? await pageCoupons() : p === 'lig' ? await (a ? pageLeague(a, b) : pageLeagues()) : p === 'takim' ? await pageTeam(a) : p === 'karne' ? await pageKarne() : p === 'yontem' ? await pageMethod() : p === 'canli' ? await pageLive(a) : p === 'analiz' ? await pageAnaliz() : await pageHome();
     main.innerHTML = html; if (p === 'analiz') analizKupon();
+    if (p === 'mac' && b === 'tablo') tabloSekme().catch(e => console.error('tablo:', e));
     iddaaBaslat(); renkDoldur(main);
   } catch (e) { console.error(e); main.innerHTML = `<p class="soluk">Veri yüklenemedi. Sayfayı yenilemeyi dene.</p>`; }
   const akt = $('.sekme.aktif'); if (akt) akt.parentElement.scrollLeft = akt.offsetLeft - 16;
@@ -1281,8 +1289,6 @@ async function route() {
 addEventListener('hashchange', route);
 
 document.addEventListener('click', e => {
-  const tb = e.target.closest('[data-tablo]');
-  if (tb) { e.preventDefault(); tb.disabled = true; load('fikstur').then(d => d.fixtures.find(x => x.id === tb.dataset.tablo)).then(f => f && tabloVeri(f)).then(v => v && tabloAc(v)).catch(err => console.error('tablo:', err)).finally(() => { tb.disabled = false; }); return; }
   const s = e.target.closest('[data-sel]'); if (s) { e.preventDefault(); const pl = reg.get(s.dataset.sel); if (pl) toggle(pl); return; }
   const k = e.target.closest('[data-kupon]'); if (k) {
     const legs = regMulti.get(k.dataset.kupon) || []; const all = legs.every(l => inSlip(l.key));
