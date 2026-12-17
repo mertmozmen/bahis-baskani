@@ -124,11 +124,11 @@ function sahne(x, v, a, b, w, h, armalar) {
   });
   // skor rozeti: iki armanın arasındaki boşluğa sığar
   const skor = `${v.bek.h}–${v.bek.a}`, bosluk = w * 0.52 - 2 * r - 36;
-  const sb = sigBoy(x, skor, bosluk - 48, 800, Math.round(h * 0.26), 40, FN, 'x'), sw = Math.min(bosluk, x.measureText(skor).width + 56), shh = sb * 1.42;
+  const sb = sigBoy(x, skor, bosluk - 48, 800, Math.round(h * 0.26), 40, FN, 'x'), sw = Math.min(bosluk, x.measureText(skor).width + 56), lb = Math.max(14, Math.round(sb * 0.16)), shh = sb * 1.2 + lb + 18;
   const sx0 = a + w / 2 - sw / 2, sy0 = cy - shh * 0.5;
   x.save(); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 28; x.shadowOffsetY = 10; yuvarlak(x, sx0, sy0, sw, shh, 16); x.fillStyle = C.zemin; x.fill(); x.restore();
-  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; yt(x, 800, sb, FN, 'x'); x.fillText(skor, a + w / 2, sy0 + shh * 0.43);
-  yt(x, 700, Math.max(14, Math.round(sb * 0.16))); x.fillStyle = C.acik; x.fillText(BUYUK(v.bek.ad), a + w / 2, sy0 + shh * 0.84);
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; yt(x, 800, sb, FN, 'x'); x.fillText(skor, a + w / 2, sy0 + 10 + sb * 0.5);
+  yt(x, 700, lb); x.fillStyle = C.acik; x.fillText(BUYUK(v.bek.ad), a + w / 2, sy0 + shh - 10 - lb * 0.5);
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
 }
 
@@ -240,6 +240,87 @@ function notBlok(x, v, n) {
     },
   };
 }
+// ---- ek bloklar: tercih profilleri, karşılaştırma, en olası skorlar -----------------------
+const PRENK = { banko: C.yesil, dengeli: C.acik, surpriz: C.kirmizi };
+// koyu zeminde takım rengi: çok koyuysa beyaza doğru açılır
+function acikRenk(hex) {
+  let [r, g, b] = rgb(blokRengi(hex));
+  for (let i = 0; i < 12 && (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.3; i++) { r += (255 - r) * 0.18; g += (255 - g) * 0.18; b += (255 - b) * 0.18; }
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+function baslik(x, a, b, metin) { x.fillStyle = C.vurgu; x.fillRect(a, b + 2, 6, 20); yt(x, 800, 21); x.fillStyle = '#fff'; x.fillText(metin, a + 18, b + 20); }
+function profilBlok(x, v, n = 3) {
+  const ps = (v.profiller || []).slice(0, 3); if (!ps.length) return null;
+  const sat = Math.min(n, Math.max(...ps.map(q => q.xs.length))), rh = 58, bas = 54;
+  return {
+    yuk: () => bas + sat * rh + 8,
+    ciz(a, b, en, h) {
+      const ara = 14, kw = (en - ara * (ps.length - 1)) / ps.length;
+      ps.forEach((q, i) => {
+        const kx = a + i * (kw + ara), r = PRENK[q.id] || C.acik, ic = kw - 36;
+        yuvarlak(x, kx, b, kw, h, 12); x.fillStyle = 'rgba(255,255,255,.045)'; x.fill();
+        x.save(); yuvarlak(x, kx, b, kw, h, 12); x.clip(); x.fillStyle = r; x.fillRect(kx, b, kw, 5); x.restore();
+        yt(x, 800, 25, FN, true); x.fillStyle = r; x.fillText(BUYUK(q.ad), kx + 18, b + 40);
+        q.xs.slice(0, sat).forEach((s, j) => {
+          const y = b + bas + j * rh, my = y + rh / 2;
+          if (j) { x.fillStyle = C.cizgi; x.fillRect(kx + 18, y, ic, 1.5); }
+          x.textBaseline = 'middle'; x.textAlign = 'right'; yt(x, 800, 42, FN, 'x'); x.fillStyle = pRenk(s.p);
+          const pt = yuzde(s.p); x.fillText(pt, kx + kw - 18, my + 2); const lw = ic - x.measureText(pt).width - 12;
+          x.textAlign = 'left'; sigBoy(x, s.label, lw, 650, 22, 17, FD, false); x.fillStyle = '#fff'; x.fillText(kirp(x, s.label, lw), kx + 18, my - 10);
+          yt(x, 500, 16); x.fillStyle = C.soluk; x.fillText(kirp(x, `adil ${adilOran(s.p)}${s.idd ? '  ·  iddaa ' + sayiTR(s.idd) : ''}`, lw), kx + 18, my + 15);
+          x.textBaseline = 'alphabetic';
+        });
+      });
+    },
+  };
+}
+function aynaBlok(x, v, n = 6) {
+  const xs = (v.ayna || []).slice(0, n); if (!xs.length) return null; const rh = 50, bas = 46;
+  return {
+    yuk: () => bas + xs.length * rh,
+    ciz(a, b, en) {
+      baslik(x, a, b, 'KARŞILAŞTIRMA');
+      const re = acikRenk(v.ev.renk), rd = acikRenk(v.dep.renk);
+      x.textAlign = 'right'; yt(x, 800, 17); const dw = x.measureText(BUYUK(v.dep.n)).width;
+      x.fillStyle = rd; x.fillText(kirp(x, BUYUK(v.dep.n), en * 0.3), a + en, b + 19); x.fillStyle = re; x.fillText(kirp(x, BUYUK(v.ev.n), en * 0.3) + '  ·', a + en - Math.min(dw, en * 0.3) - 10, b + 19);
+      xs.forEach(([ad, p, q, ps, qs], i) => {
+        const y = b + bas + i * rh, vw = 84, bx = a + vw, bw = en - 2 * vw, t = (p + q) || 1, by = y + 33;
+        x.textAlign = 'center'; yt(x, 600, 16); x.fillStyle = C.soluk; x.fillText(ad, a + en / 2, y + 18);
+        yt(x, 800, 36, FN, 'x'); x.fillStyle = '#fff'; x.textAlign = 'left'; x.fillText(ps, a, by + 12); x.textAlign = 'right'; x.fillText(qs, a + en, by + 12);
+        const w1 = Math.max(6, (bw - 4) * p / t);
+        yuvarlak(x, bx, by - 6, w1, 12, 6); x.fillStyle = re; x.fill();
+        yuvarlak(x, bx + w1 + 4, by - 6, Math.max(6, bw - 4 - w1), 12, 6); x.fillStyle = rd; x.fill();
+        x.textAlign = 'left';
+      });
+    },
+  };
+}
+function skorBlok(x, v) {
+  const xs = (v.skorlar || []).slice(0, 6); if (!xs.length) return null; const bas = 46, kh = 96, ara = 10;
+  return {
+    yuk: () => bas + Math.ceil(xs.length / 3) * (kh + ara) - ara,
+    ciz(a, b, en) {
+      baslik(x, a, b, 'EN OLASI SKORLAR');
+      const kw = (en - 2 * ara) / 3;
+      xs.forEach((s, i) => {
+        const kx = a + (i % 3) * (kw + ara), ky = b + bas + Math.floor(i / 3) * (kh + ara);
+        yuvarlak(x, kx, ky, kw, kh, 10); x.fillStyle = i ? 'rgba(255,255,255,.045)' : saydam(C.vurgu, 0.3); x.fill();
+        if (!i) { x.lineWidth = 2; x.strokeStyle = C.vurgu; x.stroke(); }
+        x.textAlign = 'center'; yt(x, 800, 50, FN, 'x'); x.fillStyle = '#fff'; x.fillText(s.k.replace('-', '–'), kx + kw / 2, ky + 56);
+        yt(x, 600, 18); x.fillStyle = i ? C.soluk : C.acik; x.fillText(yuzde(s.p), kx + kw / 2, ky + 82); x.textAlign = 'left';
+      });
+    },
+  };
+}
+// iki bloğu yan yana dizer; biri yoksa öteki tek başına tam genişlik alır
+function ikiliBlok(sol, sag, oran = 0.58, ara = 32) {
+  if (!sol || !sag) return sol || sag;
+  let w1, w2;
+  return {
+    yuk(en) { w1 = (en - ara) * oran; w2 = en - ara - w1; return Math.max(sol.yuk(w1), sag.yuk(w2)); },
+    ciz(a, b, en, h) { sol.ciz(a, b, w1, h); sag.ciz(a + w1 + ara, b, w2, h); },
+  };
+}
 function alt(x, v, w, b, h, cy) {
   x.fillStyle = '#060912'; x.fillRect(0, b, w, h);
   x.textBaseline = 'middle'; yt(x, 800, 25); x.fillStyle = '#fff'; x.fillText('ALGOWAI.SHOP', 48, cy);
@@ -247,18 +328,14 @@ function alt(x, v, w, b, h, cy) {
   x.fillText(kirp(x, v.uyari ? '18+ · Bu ligde model zayıf; olasılıklar kaba göstergedir.' : '18+ · Olasılıklar istatistik modelidir, kazanç garantisi değildir.', w * 0.62), w - 48, cy);
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
 }
-// blokları dikey dizer; yer yetmezse önceliği en düşük olanı atar, kalan boşluğu aralara paylaştırır
+// blokları dikey dizer: öncelik sırasıyla sığanı alır, sığmayanı atlar; kalan boşluğu aralara paylaştırır.
+// aynı grup adını taşıyanlar aynı bloğun kısa/uzun halleridir: en çok biri alınır
 function yerlestir(bloklar, a, b, en, yer, ara, tamA, tamEn) {
-  let xs = bloklar.filter(s => s && s[0]);
-  for (;;) {
-    const hs = xs.map(([s]) => s.yuk(s.tam ? tamEn : en)), top = hs.reduce((s, h) => s + h, 0) + ara * (xs.length - 1);
-    if (top <= yer || xs.length <= 1) {
-      const ek = Math.min(Math.max(0, yer - top) / (xs.length + 1), ara * 1.5);
-      let y = b + ek; xs.forEach(([s], i) => { s.ciz(s.tam ? tamA : a, y, s.tam ? tamEn : en, hs[i]); y += hs[i] + ara + ek; });
-      return;
-    }
-    const enDusuk = Math.min(...xs.map(([, o]) => o)), at = xs.findIndex(([, o]) => o === enDusuk); xs = xs.filter((_, i) => i !== at);
-  }
+  const xs = bloklar.filter(s => s && s[0]).map(([s, o, g]) => ({ s, o, g, h: s.yuk(s.tam ? tamEn : en) })).filter(q => q.h > 0);
+  const al = new Set(), gr = new Set(); let top = 0;
+  for (const q of [...xs].sort((p, r) => r.o - p.o)) { const ek = q.h + (al.size ? ara : 0); if ((!q.g || !gr.has(q.g)) && top + ek <= yer) { top += ek; al.add(q); if (q.g) gr.add(q.g); } }
+  const ss = xs.filter(q => al.has(q)), ek = Math.min(Math.max(0, yer - top) / (ss.length + 1), ara * 1.5);
+  let y = b + ek; for (const q of ss) { q.s.ciz(q.s.tam ? tamA : a, y, q.s.tam ? tamEn : en, q.h); y += q.h + ara + ek; }
 }
 
 export async function tabloCiz(v, bicim) {
@@ -268,20 +345,23 @@ export async function tabloCiz(v, bicim) {
   const cv = document.createElement('canvas'); cv.width = B.w; cv.height = B.h;
   const x = cv.getContext('2d'); x.fillStyle = C.zemin; x.fillRect(0, 0, B.w, B.h);
   if (B.id === 'yatay') {
-    const ustH = 84, altH = 72, solW = 760;
+    // solda sahne ve altında karşılaştırma; sağda olasılıklar, seçim, profiller
+    const ustH = 84, altH = 72, solW = 760, govde = B.h - ustH - altH, ay = aynaBlok(x, v, 5), ayH = ay ? ay.yuk(solW - 96) : 0;
     ust(x, v, B.w, ustH / 2);
-    sahne(x, v, 0, ustH, solW, B.h - ustH - altH, armalar);
-    yerlestir([[olasilikBlok(x, v), 5], [anaSecimBlok(x, v), 6], [digerSecimBlok(x, v, 2), 3], [sayiBlok(x, v), 2]], solW + 48, ustH + 6, B.w - solW - 96, B.h - ustH - altH - 12, 18, solW, B.w - solW);
+    sahne(x, v, 0, ustH, solW, govde - (ay ? ayH + 48 : 0), armalar);
+    if (ay) ay.ciz(48, ustH + govde - ayH - 22, solW - 96, ayH);
+    yerlestir([[olasilikBlok(x, v), 8], [anaSecimBlok(x, v), 9], [profilBlok(x, v, 3), 7, 'p'], [profilBlok(x, v, 2), 6.9, 'p'], [hukumBlok(x, v, 2), 5], [skorBlok(x, v), 4], [sayiBlok(x, v), 3], [digerSecimBlok(x, v, 2), 2]], solW + 48, ustH + 6, B.w - solW - 96, govde - 12, 18, solW, B.w - solW);
     alt(x, v, B.w, B.h - altH, altH, B.h - altH / 2);
   } else {
     // hikâyede Instagram'ın üst (profil) ve alt (yanıt) arayüzü yaklaşık 220 pikseli örter: marka ve alt yazı o bölgenin dışında
-    const hik = B.id === 'hikaye', ustH = hik ? 220 : 92, altH = hik ? 204 : 78, sahneH = hik ? 480 : 400;
+    const hik = B.id === 'hikaye', ustH = hik ? 220 : 92, altH = hik ? 204 : 78, sahneH = hik ? 400 : 330;
     ust(x, v, B.w, hik ? ustH - 58 : ustH / 2);
     sahne(x, v, 0, ustH, B.w, sahneH, armalar);
     const bas = ustH + sahneH + 16;
     yerlestir([
-      [olasilikBlok(x, v), 6], [anaSecimBlok(x, v), 7], [hukumBlok(x, v, hik ? 3 : 2), 5],
-      [sayiBlok(x, v), 4], [digerSecimBlok(x, v, 2), hik ? 3 : 2], hik ? [notBlok(x, v, 2), 1] : null,
+      [olasilikBlok(x, v), 8], [anaSecimBlok(x, v), 9], [profilBlok(x, v, 3), 7, 'p'], [profilBlok(x, v, 2), 6.9, 'p'],
+      [ikiliBlok(aynaBlok(x, v, hik ? 6 : 5), skorBlok(x, v)), 6, 'a'], [ikiliBlok(aynaBlok(x, v, 3), skorBlok(x, v)), 5.9, 'a'], [hukumBlok(x, v, hik ? 3 : 2), 5],
+      [sayiBlok(x, v), 3], [digerSecimBlok(x, v, 2), 2], hik ? [notBlok(x, v, 2), 1] : null,
     ], 48, bas, B.w - 96, B.h - altH - bas - 10, 22, 0, B.w);
     alt(x, v, B.w, B.h - altH, altH, hik ? B.h - altH + 58 : B.h - altH / 2);
   }

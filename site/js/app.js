@@ -515,6 +515,17 @@ const ygAyna = (ad, a, b, d = 1) => { const t = (a + b) || 1; return `<div class
 const ygKutu = (baslik, ic, alt = '', cls = '') => `<section class="yg-kutu ${cls}"><h3>${baslik}${alt ? ` <small>${alt}</small>` : ''}</h3>${ic}</section>`;
 const formPuan = s => [...(s || '')].reduce((t, c) => t + (c === 'G' ? 3 : c === 'B' ? 1 : 0), 0);
 
+function ygAynaVeri(f) {
+  const b = basket(f), pr = b ? f.pr : probsOf(f);
+  let ayna;
+  if (b) {
+    const gal = r => +(String(r || '').split('-')[0]) || 0, gs = s2 => [...(s2 || '')].filter(c => c === 'G').length;
+    ayna = [['Beklenen sayı', f.b.eh, f.b.ea, 1], ['Kazanma olasılığı (%)', pr.ms1 * 100, pr.ms2 * 100, 0], ['Son 5 maçta galibiyet', gs(f.form?.h), gs(f.form?.a), 0], ...(f.rec?.h && f.rec?.a ? [['Sezon galibiyeti', gal(f.rec.h), gal(f.rec.a), 0]] : [])];
+  } else {
+    ayna = [['Beklenen gol', f.m.lh, f.m.la, 2], ...(f.cnt ? [['Şut', f.cnt.sh.h, f.cnt.sh.a, 1], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a, 1], ['Korner', f.cnt.cor.h, f.cnt.cor.a, 1], ['Kart', f.cnt.card.h, f.cnt.card.a, 1]] : []), ['Son 5 maç puanı', formPuan(f.form?.h), formPuan(f.form?.a), 0]];
+  }
+  return ayna;
+}
 function analizHtml(f) {
   const b = basket(f), pr = b ? f.pr : probsOf(f);
   const re = ygKoyu(takimRenk(f.home) || '#2f54ff'), rd = ygKoyu(takimRenk(f.away) || '#5b6377');
@@ -554,13 +565,7 @@ function analizHtml(f) {
 
   // iki takımın beklentileri karşılıklı
   const ayBas = `<div class="yg-ayna-bas"><span>${esc(f.home.n)}</span><span>${esc(f.away.n)}</span></div>`;
-  let ayna;
-  if (b) {
-    const gal = r => +(String(r || '').split('-')[0]) || 0, gs = s2 => [...(s2 || '')].filter(c => c === 'G').length;
-    ayna = [['Beklenen sayı', f.b.eh, f.b.ea, 1], ['Kazanma olasılığı (%)', pr.ms1 * 100, pr.ms2 * 100, 0], ['Son 5 maçta galibiyet', gs(f.form?.h), gs(f.form?.a), 0], ...(f.rec?.h && f.rec?.a ? [['Sezon galibiyeti', gal(f.rec.h), gal(f.rec.a), 0]] : [])];
-  } else {
-    ayna = [['Beklenen gol', f.m.lh, f.m.la, 2], ...(f.cnt ? [['Şut', f.cnt.sh.h, f.cnt.sh.a, 1], ['İsabetli şut', f.cnt.sot.h, f.cnt.sot.a, 1], ['Korner', f.cnt.cor.h, f.cnt.cor.a, 1], ['Kart', f.cnt.card.h, f.cnt.card.a, 1]] : []), ['Son 5 maç puanı', formPuan(f.form?.h), formPuan(f.form?.a), 0]];
-  }
+  const ayna = ygAynaVeri(f);
   const aynaHtml = ygKutu('Karşılaştırma', ayBas + ayna.map(([ad, x, y, d]) => ygAyna(ad, x, y, d)).join(''), 'model beklentisi');
 
   // olasılık çubukları
@@ -744,6 +749,10 @@ async function tabloVeri(f) {
       sayilar: [['2,5 Üst', pct(pr.ust25)], ['KG Var', pct(pr.kgvar)], ...(f.cnt ? [['Korner', tr(f.cnt.cor.h + f.cnt.cor.a, 1), 'beklenen'], ['Kart', tr(f.cnt.card.h + f.cnt.card.a, 1), 'beklenen']] : [['İY 0,5 Üst', pct(pr.iyust5)], ['Toplam gol', tr(f.m.lh + f.m.la, 1), 'beklenen']])],
     });
   }
+  const xs = ygAdaylar(f).filter(x => x.g !== 'oyuncu' || x.pl.p < 0.6);
+  v.profiller = PROFIL.map(([id, ad, , fl, so]) => ({ id, ad, xs: cesitli(xs.filter(fl).sort(so), 3).map(x => ({ label: x.pl.label, p: x.pl.p, idd: I[iddKey(x.pl)] || null })) })).filter(q => q.xs.length);
+  v.ayna = ygAynaVeri(f).map(([ad, p, q, d]) => [ad, p, q, tr(p, d), tr(q, d)]);
+  v.skorlar = b ? [] : scoreTable(statesOf(f), 6);
   return v;
 }
 
