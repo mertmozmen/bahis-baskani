@@ -607,18 +607,97 @@ function analizHtml(f) {
   const zayif = f.kupon === false ? `<p class="yg-uyari"><b>Bu ligde model zayıf.</b> Geçmiş maçlarda tabandan daha iyi sonuç vermedi; olasılıkları temkinli oku.</p>` : '';
   return `<article class="yg" id="ygKok" data-fid="${esc(f.id)}" data-idd="${esc(f.id)}" style="--yev:${re};--ydep:${rd};--yev2:${ygAcik(re)};--ydep2:${ygAcik(rd)}">
       ${sahne}${olasHtml}${zayif}
+      <div class="yg-tam">${profilHtml(f)}</div>
       <div class="yg-ic">
         <div class="yg-sol">${secim}${hukum}${digerHtml}${notlar}</div>
         <div class="yg-sag">${aynaHtml}${piyasa}${ek}${h2h}${eksik}</div>
       </div>
+      <div class="yg-tam">${marketHtml(f)}</div>
       <a class="yg-paylas" href="#/mac/${esc(f.id)}/tablo">Bu analizi Instagram ve X için görsele çevir ›</a>
     </article>`;
+}
+// ---- analiz sekmesi: tercih profilleri ve bütün marketler ---------------------------------
+const L1 = x => String(x).replace('.', ',');
+// maçın bütün tekli tercihleri: { pl (kupon yükü), g (market grubu) }
+function ygAdaylar(f) {
+  const out = [];
+  if (basket(f)) {
+    for (const gr of f.mk || []) for (const x of gr.items) out.push({ g: gr.id, pl: payload(f, `b:${x.k}`, bEtiket(gr, x), { t: 'b', k: x.k, p: x.p }, x.p) });
+    return out;
+  }
+  const pr = probsOf(f);
+  const ad = k => labelOf(k).replace(/^Ev [Ss]ahibi/, f.home.n).replace(/^Deplasman(?= \d| iki)/, f.away.n);
+  for (const gr of GROUPS) for (const k of gr.keys) if (pr[k] != null) out.push({ g: gr.id, pl: payload(f, `s:${k}`, ad(k), { t: 's', k }, pr[k]) });
+  if (f.cnt) for (const [stn, ad, ls, c] of [['cor', 'Korner', COR_LINES, f.cnt.cor], ['card', 'Kart', CARD_LINES, f.cnt.card]]) {
+    const m = c.h + c.a;
+    for (const l of ls) { const p = countOver(m, c.phi, l); out.push({ g: stn, pl: payload(f, `c:${stn}:u:${l}`, `${ad} ${L1(l)} Üst`, { t: 'i', p }, p) }, { g: stn, pl: payload(f, `c:${stn}:a:${l}`, `${ad} ${L1(l)} Alt`, { t: 'i', p: 1 - p }, 1 - p) }); }
+  }
+  if (f.pl) for (const [side, xs, lam] of [['h', f.pl.h || [], f.m.lh], ['a', f.pl.a || [], f.m.la]]) for (const x of xs) {
+    const p = 1 - Math.exp(-lam * x.q); out.push({ g: 'oyuncu', pl: payload(f, `p:${x.id}:gol`, `${x.n} gol atar`, { t: 'pg', side, q: x.q }, p) });
+  }
+  return out;
+}
+// her market grubundan en çok bir tercih: liste çeşitli olsun
+function cesitli(xs, n) { const kul = new Set(), out = []; for (const x of xs) { if (kul.has(x.g)) continue; kul.add(x.g); out.push(x); if (out.length === n) break; } return out; }
+const ygSatir = (pl, sag = '') => `<button type="button" class="yg-sr${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span class="ad">${esc(pl.label)}</span><b class="${pcls(pl.p)}">${pct(pl.p)}</b><small>${oran(pl.p)}${sag}</small></button>`;
+const PROFIL = [
+  ['banko', 'Banko', 'Tutma olasılığı yüksek, oranı düşük', x => x.pl.p >= 0.72 && x.pl.p <= 0.93, (a, b) => b.pl.p - a.pl.p],
+  ['dengeli', 'Dengeli', 'Olasılık ve oran ortada', x => x.pl.p >= 0.52 && x.pl.p < 0.72, (a, b) => b.pl.p - a.pl.p],
+  ['surpriz', 'Yüksek oran', 'Tutarsa iyi öder, risk yüksek', x => x.pl.p >= 0.17 && x.pl.p < 0.4, (a, b) => b.pl.p - a.pl.p],
+];
+function profilHtml(f) {
+  const xs = ygAdaylar(f).filter(x => x.g !== 'oyuncu' || x.pl.p < 0.6);
+  const kart = (id, ad, ack, ic) => `<div class="yg-pk ${id}"><h4>${ad}<small>${ack}</small></h4>${ic}</div>`;
+  return `<section class="yg-kutu yg-profil-k"><h3>Tercih profilleri <small>Her listede farklı marketlerden en iyi seçenekler · dokun: kupona ekle</small></h3><div class="yg-profil">
+    ${PROFIL.map(([id, ad, ack, fl, so]) => { const l = cesitli(xs.filter(fl).sort(so), 4); return kart(id, ad, ack, l.length ? l.map(x => ygSatir(x.pl, ygOdd(iddKey(x.pl), x.pl.p))).join('') : '<p class="yg-bos">Bu maçta bu profile uyan tercih yok.</p>'); }).join('')}
+    ${kart('deger', 'Değerli', 'iddaa oranı modelin adil oranından yüksek', '<div id="ygDeger"><p class="yg-bos">iddaa bülteni bekleniyor…</p></div>')}
+  </div></section>`;
+}
+// iddaa oranı gelince "Değerli" listesi doldurulur
+function degerDoldur(f) {
+  const el = $('#ygDeger'); if (!el) return;
+  const I = iddaaHazir()?.m[f.id]?.o;
+  if (!I) { el.innerHTML = '<p class="yg-bos">Bu maç için iddaa oranı bulunamadı.</p>'; return; }
+  const xs = ygAdaylar(f).map(x => ({ ...x, o: I[iddKey(x.pl)] })).filter(x => x.o && x.pl.p >= 0.25 && x.o * x.pl.p > 1.04).sort((a, b) => b.o * b.pl.p - a.o * a.pl.p);
+  const l = cesitli(xs, 4);
+  el.innerHTML = l.length ? l.map(x => ygSatir(x.pl, ` · <em class="yg-o deger">${tr(x.o)}</em> <span class="yg-fark">+%${Math.round((x.o * x.pl.p - 1) * 100)}</span>`)).join('') : '<p class="yg-bos">Bültende modelin değerli bulduğu oran yok.</p>';
+}
+// bütün marketler: kısa kutucuklar, dokununca kupona girer
+const ygCip = (pl, ad = pl.label) => `<button type="button" class="yg-cp${inSlip(pl.key) ? ' secili' : ''}" ${selAttr(pl)}><span>${esc(ad)}</span><b class="${pcls(pl.p)}">${pct(pl.p)}</b><small>${oran(pl.p)}${ygOdd(iddKey(pl), pl.p)}</small></button>`;
+function marketHtml(f) {
+  const xs = ygAdaylar(f), grup = id => xs.filter(x => x.g === id);
+  const blok = (ad, l, alt = '') => l.length ? `<div class="yg-mk"><h4>${esc(ad)}${alt ? ` <small>${esc(alt)}</small>` : ''}</h4><div class="yg-cipler">${l.map(x => ygCip(x.pl, x.ad)).join('')}</div></div>` : '';
+  let ic = '';
+  if (basket(f)) {
+    ic = (f.mk || []).map(gr => blok(gr.name, grup(gr.id), gr.note || '')).join('');
+  } else {
+    const kisa = (l, ev, dep) => l.map(x => ({ ...x, ad: x.pl.label.replace('Ev Sahibi', ev).replace('Deplasman', dep) }));
+    const ust = (g) => grup(g).sort((a, b) => b.pl.p - a.pl.p);
+    ic = [
+      blok('Maç sonucu ve çifte şans', [...grup('ms'), ...grup('cs')]),
+      blok('Handikap', grup('hnd')),
+      blok('İlk yarı', [...grup('iy'), ...grup('iyau'), ...grup('iykg')]),
+      blok('İkinci yarı', [...grup('2y'), ...grup('2yau')]),
+      blok('İY / MS', ust('iyms').slice(0, 6), 'en olası 6'),
+      blok('Takım golleri', kisa([...grup('evau'), ...grup('depau')].filter(x => /Üst/.test(x.pl.label)), f.home.n, f.away.n)),
+      blok('Gol zamanı ve tek/çift', [...grup('yarigol'), ...grup('cokgol'), ...grup('tc')]),
+      blok('Korner', grup('cor'), f.cnt ? `beklenen ${tr(f.cnt.cor.h + f.cnt.cor.a, 1)}` : ''),
+      blok('Kart', grup('card'), f.cnt ? `beklenen ${tr(f.cnt.card.h + f.cnt.card.a, 1)}${f.ref ? ' · hakem ' + f.ref : ''}` : ''),
+      blok('Gol atar', ust('oyuncu').slice(0, 8), 'oyuncu sahaya çıkarsa'),
+    ].join('');
+    const pr = probsOf(f);
+    if ((f.smc || []).length) ic += `<div class="yg-mk genis"><h4>Aynı maç kombineleri <small>birlikte gerçekleşme olasılığı</small></h4><div class="yg-komb">${f.smc.map(s => { const legs = s.legs.map(l => pickPayload(f, { ...l, p: l.t === 's' ? pr[l.k] : undefined })); return `<div><span class="bacak">${s.legs.map(l => esc(l.label)).join(' <i>+</i> ')}</span><b class="${pcls(s.p)}">${pct(s.p)}</b><small>${oran(s.p)}</small>${multiBtn(legs, 'Ekle', 'yg-kekle')}</div>`; }).join('')}</div></div>`;
+  }
+  return `<section class="yg-kutu yg-market"><h3>Bütün tercihler <small>Yüzde: modelin olasılığı · adil oran · iddaa</small></h3><div class="yg-mkler">${ic}</div></section>`;
 }
 // sahne renkleri: logodan çıkan ya da bilinen takım rengi gelince güncellenir
 async function analizRenk() {
   const kok = $('#ygKok'); if (!kok) return;
   const f = (await load('fikstur')).fixtures.find(x => x.id === kok.dataset.fid); if (!f) return;
   const [re, rd] = await paylasRenk(f);
+  // iddaa bülteni gelince Değerli listesi (en çok 5 sn bekle)
+  const d = await load('fikstur');
+  (iddaaHazir() ? Promise.resolve() : Promise.race([iddaaYukle(d.fixtures, kadinLig).catch(() => {}), new Promise(r => setTimeout(r, 5000))])).then(() => { if (kok.isConnected) degerDoldur(f); });
   for (const [v, c] of [['--yev', ygKoyu(re)], ['--ydep', ygKoyu(rd)], ['--yev2', ygAcik(ygKoyu(re))], ['--ydep2', ygAcik(ygKoyu(rd))]]) kok.style.setProperty(v, c);
 }
 // paylaşım görseli ve analiz sahnesi için takım renkleri
