@@ -55,7 +55,7 @@ const parlaklik = hex => { const [r, g, b] = rgb(hex); return (0.2126 * r + 0.71
 const ustRenk = hex => parlaklik(hex) > 0.6 ? C.ink : '#fff';
 const saydam = (hex, a) => `rgba(${rgb(hex).join(',')},${a})`;
 // koyu zeminde kaybolan çok koyu takım rengi (siyah forma) açık griye döner
-const blokRengi = hex => parlaklik(hex) < 0.06 ? '#e6e9ef' : hex;
+const blokRengi = hex => parlaklik(hex) < 0.09 ? '#e6e9ef' : hex;
 function resimAl(url) {
   if (!url) return Promise.resolve(null);
   return new Promise(res => {
