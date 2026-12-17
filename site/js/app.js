@@ -555,7 +555,7 @@ let canliVeri = null, canliT = null, canliAt = 0, canliKat = 'hepsi', canliTum =
 const ESPN = ['site.web.api.espn.com', 'site.api.espn.com']; let espnI = 0;
 // bazı reklam engelleyiciler site.api adresini keser; aynı veriyi veren ikinci adres yedek olarak denenir
 async function espnAl(yol) { let son; for (const i of [espnI, 1 - espnI]) { try { const r = await fetch(`https://${ESPN[i]}/apis/site/v2/sports/${yol}`); if (r.ok) { espnI = i; return await r.json(); } son = r.status; } catch (e) { son = e; } } throw son; }
-// Küçük futbol ligleri ile Arjantin ve Uruguay basketbolu: 365scores açık skor akışı (tek istek)
+// Küçük futbol ligleri ile EuroLeague, Arjantin ve Uruguay basketbolu: 365scores açık skor akışı (tek istek)
 const sinir = (x, a, b) => Math.max(a, Math.min(b, x));
 const ATILAN = new Set(['fc', 'cf', 'sc', 'cd', 'ud', 'sd', 'ac', 'fk', 'sk', 'club', 'de', 'al', 'the', 'w']);
 const adParca = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(x => x && !ATILAN.has(x));
@@ -1126,7 +1126,7 @@ async function pageMethod() {
       <li>Bu liglerde aynı gol modeli çalışır: maç sonucu, alt/üst, karşılıklı gol, ilk yarı, İY/MS ve skor olasılıkları hesaplanır. Korner, kart, şut ve oyuncu marketleri ile sakat listesi yoktur. Canlı ekranda yalnızca skor ve dakika gelir, öneriler bunlara göre hesaplanır; Tercera Federación ve İngiltere Gelişim Ligi için canlı skor kaynağı yoktur.</li>
       <li>Puan durumu elimizdeki maçlardan hesaplanır. Suudi Arabistan'da eklenen lig ikinci kademe olan 1. Lig'dir (Pro Lig değil).</li></ul>
       <h3>Basketbol</h3>
-      <ul><li>NBA, NCAA Kadınlar, Arjantin LNB ve Uruguay ligi. Veri: maç skorları ve çeyrek skorları.</li>
+      <ul><li>NBA, EuroLeague, NCAA Kadınlar, Arjantin LNB ve Uruguay ligi. Veri: maç skorları ve çeyrek skorları.</li>
       <li>Her takımın hücum ve savunma gücü, rakiplerine göre düzeltilmiş maç başı sayı farkı olarak hesaplanır; yeni maçlar daha ağır sayılır. Sayı farkı ve toplam sayı için beklenti ile belirsizlik geçmiş maçlardan ölçülür.</li>
       <li>Kazanan, handikap, toplam sayı, takım toplamları ve ilk yarı olasılıkları bu dağılımdan çıkar. Model geçmişte toplam sayıda fazla emin çıktığı için belirsizlik payı geriye dönük teste göre genişletildi.</li>
       <li>Piyasa handikap ve toplam çizgisi bulunan maçlarda model beklentisi bu çizgiyle harmanlanır (ağırlık: %40 model, %60 piyasa). Piyasa sakatlık ve kadro bilgisini içerir, model içermez.</li>
@@ -1154,7 +1154,7 @@ async function pageMethod() {
       <ul><li>Maç oynanırken skor, dakika, kırmızı kart ve isabetli şut dengesine göre kalan süre için gol beklentisi yeniden hesaplanır.</li>
       <li>Öneriler üç düzeyde verilir: yüksek güven (%70–86), orta güven (%55–70), düşük güven ve yüksek oran (%30–55). Adil oranı 1,16'nın altında kalan seçimler önerilmez.</li>
       <li>Yanında yazan adil orandan düşük bir canlı oran, modele göre değersizdir.</li>
-      <li>Büyük futbol liglerinde ve NBA ile NCAA Kadınlar'da canlı veri ESPN'den gelir. Küçük liglerde, Arjantin ve Uruguay basketbolunda canlı skor 365Scores açık akışından okunur: yalnız skor ve süre gelir, kırmızı kart ve çeyrek skoru gelmez.</li></ul>
+      <li>Büyük futbol liglerinde ve NBA ile NCAA Kadınlar'da canlı veri ESPN'den gelir. Küçük liglerde, EuroLeague'de, Arjantin ve Uruguay basketbolunda canlı skor 365Scores açık akışından okunur: yalnız skor ve süre gelir, kırmızı kart ve çeyrek skoru gelmez.</li></ul>
       <h3>Kuponlar</h3>
       <ul><li>Tek tek adil oranı 1,35'in altında kalan seçimler önerilmez ve kuponlara girmez.</li>
       <li>Bir kupona aynı ligden birden fazla seçim ancak başka ligde uygun seçim kalmadığında girer. Gece Kuponu Türkiye saatiyle 00:00–08:00 arasında başlayan maçlardan, Basketbol Kuponu yalnız basketbol maçlarından derlenir.</li>
